@@ -2,9 +2,11 @@ import { memo } from "react";
 import { CircleAlert } from "lucide-react";
 import type { LayoutCableRecord, PowerPlanPoint } from "../../types/data";
 import { LAYOUT_CABLE_MISSING_REPORT_MESSAGE, LAYOUT_CABLE_TEST_STATES, layoutCableMissingReport, layoutCableTestState } from "../../utils/cableTestUtils";
+import { ENERGIZED_LAYOUT_CABLE_LABEL, LAYOUT_STATUS_COLORS } from "../../utils/layoutPlanUtils";
 
-export const LayoutCable = memo(function LayoutCable({ cable, path, markerPoint, markerSize, route, zone, externalKind, hubEquipmentKey, selected, active, dimmed, selectionMode, onSelect }: {
+export const LayoutCable = memo(function LayoutCable({ cable, energized, path, markerPoint, markerSize, route, zone, externalKind, hubEquipmentKey, selected, active, dimmed, selectionMode, onSelect }: {
   cable: LayoutCableRecord;
+  energized: boolean;
   path: string;
   markerPoint: PowerPlanPoint;
   markerSize: number;
@@ -20,7 +22,8 @@ export const LayoutCable = memo(function LayoutCable({ cable, path, markerPoint,
 }) {
   const stateKey = layoutCableTestState(cable), state = LAYOUT_CABLE_TEST_STATES[stateKey];
   const missingReport = layoutCableMissingReport(cable);
-  const description = `${state.label}${missingReport ? ` · ${LAYOUT_CABLE_MISSING_REPORT_MESSAGE}` : ""}`;
+  const description = [state.label, energized ? ENERGIZED_LAYOUT_CABLE_LABEL : null,
+    missingReport ? LAYOUT_CABLE_MISSING_REPORT_MESSAGE : null].filter(Boolean).join(" · ");
   const lineWidth = active ? 5.3 : externalKind === "cross-floor" ? 1.8 : zone === "fixed" ? 3.3 : zone === "mixed" ? 2.8 : 2.5;
   const lineOpacity = active || zone === "fixed" ? 1 : zone === "mixed" ? 0.76 : route === "long" ? 0.62 : 0.78;
   return <g role="button" tabIndex={selectionMode ? -1 : 0} data-cable-id={cable.cable_id}
@@ -35,7 +38,8 @@ export const LayoutCable = memo(function LayoutCable({ cable, path, markerPoint,
     {active ? <path d={path} fill="none" stroke="white" strokeWidth={8.5}
       vectorEffect="non-scaling-stroke" pointerEvents="none" /> : null}
     <path d={path} fill="none" stroke="transparent" strokeWidth={14} vectorEffect="non-scaling-stroke" />
-    <path d={path} fill="none" stroke={state.color} strokeWidth={lineWidth} strokeDasharray={state.dash}
+    <path d={path} fill="none" stroke={energized ? LAYOUT_STATUS_COLORS.energized.stroke : state.color} strokeWidth={lineWidth}
+      strokeDasharray={energized ? undefined : state.dash}
       opacity={lineOpacity} vectorEffect="non-scaling-stroke" strokeLinecap={route === "underground" ? "butt" : "round"} strokeLinejoin={route === "underground" ? "miter" : "round"}
       pointerEvents="none" data-cable-state={stateKey} />
     {missingReport ? <CircleAlert x={markerPoint.x - markerSize / 2} y={markerPoint.y - markerSize / 2}

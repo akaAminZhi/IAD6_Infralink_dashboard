@@ -392,7 +392,7 @@ describe("2.5D Layout connections", () => {
     localStorage.setItem(LAYOUT_VIEW_KEY, view);
     manifest.cables!.push(cable({ cable_id: "FD-UNRESOLVED", target_equipment_key: null, connection_status: "unresolved" }));
     const cableId = "FDR-IAD06-EQ-FIX-IAD06-EQ-2";
-    manifest.cables![1] = cable({ cable_id: cableId, source_equipment_key: "EQ-FIX", target_equipment_key: "EQ-2" });
+    manifest.cables!.push(cable({ cable_id: cableId, source_equipment_key: "EQ-FIX", target_equipment_key: "EQ-2" }));
     const user = userEvent.setup();
     render(<LayoutPlanPage />);
     const search = await screen.findByLabelText("Find equipment");
@@ -406,6 +406,13 @@ describe("2.5D Layout connections", () => {
     await user.click(screen.getByRole("option", { name: /FD-UNRESOLVED/ }));
     expect(screen.getByLabelText("Cable details")).toHaveTextContent("Connection is not drawn");
     expect(screen.getByRole("button", { name: "Zoom to connection" })).toBeDisabled();
+    expect(screen.queryByLabelText("Cable energization")).not.toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, "FDR-IAD06-EQ-1-IAD06-EQ-2");
+    await user.keyboard("{Enter}");
+    expect(screen.getByLabelText("Cable energization")).toHaveTextContent("EQ-1: Energized");
+    expect(screen.getByLabelText("Cable energization")).toHaveTextContent("EQ-2: Not Energized");
   });
 
   it("loads all Excel IDs only on search, shows unplaced details and clears them with Global view", async () => {
@@ -509,6 +516,75 @@ describe("2.5D Layout connections", () => {
     fetchMock.mockResolvedValue(manifest);
     return manifest;
   }
+
+  it("shows energized and planned endpoints on the cable while retaining its failed test evidence", async () => {
+    const manifest = isometricDataset();
+    const failed = cable({ mv_daily_test_status: "failed", neta_complete: true });
+    manifest.cables![0] = failed;
+    manifest.floors[1].equipment[0].energized_completed_at = "2026-10-14T09:00:00";
+    manifest.cables![1].system_element_status = "L3: Pre Func Testing & Startup";
+    const user = userEvent.setup();
+    render(<LayoutPlanPage />);
+
+    await screen.findByRole("button", { name: `${failed.cable_id}: Test Failed` });
+    const route = () => screen.getByRole("button", { name: new RegExp(`^${failed.cable_id}: Test Failed`) });
+    const stroke = () => route().querySelector("[data-cable-state]");
+    expect(stroke()).toHaveAttribute("stroke", "#dc2626");
+    expect(stroke()).toHaveAttribute("stroke-dasharray", "3 3");
+    const legend = screen.getByText("Energized cable");
+    expect(legend.querySelector("line")).toHaveAttribute("stroke", "#b91c1c");
+    expect(legend.querySelector("line")).not.toHaveAttribute("stroke-dasharray");
+
+    const updatedRoute = () => screen.getByRole("button", { name: /FDR-IAD06-EQ-1-IAD06-EQ-2:/ });
+    expect(updatedRoute().querySelector("[data-cable-state]")).toHaveAttribute("stroke", "#b91c1c");
+    expect(updatedRoute().querySelector("[data-cable-missing-report]")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "EQ-FIX: Not Energized" }));
+    await user.click(screen.getByRole("button", { name: "Energize today" }));
+    expect(stroke()).toHaveAttribute("stroke", "#b91c1c");
+    expect(stroke()).not.toHaveAttribute("stroke-dasharray");
+    const failedFilter = screen.getByRole("button", { name: "Test Failed" });
+    expect(failedFilter).toHaveTextContent("1");
+    await user.click(failedFilter);
+    expect(route()).toHaveAttribute("opacity", "1");
+    expect(updatedRoute()).toHaveAttribute("opacity", "0.1");
+    await user.click(route());
+    const details = within(screen.getByLabelText("Cable details"));
+    expect(details.getByText("Energized cable")).toBeInTheDocument();
+    expect(details.getByText("EQ-1: Energized")).toBeInTheDocument();
+    expect(details.getByText("EQ-FIX: Energize today")).toBeInTheDocument();
+    expect(details.getByText("Test Failed")).toBeInTheDocument();
+    expect(details.getByText(/NETA complete but report is missing/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "EQ-FIX: Energize today" }));
+    await user.click(screen.getByRole("button", { name: "Energize today" }));
+    expect(stroke()).toHaveAttribute("stroke-dasharray", "3 3");
+    expect(screen.getByRole("button", { name: "EQ-FIX: Not Energized" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "EQ-1: Energized" })).toBeInTheDocument();
+    expect(readLayoutOverrides()).toEqual({});
+  });
+
+  it("styles two planned ends and keeps the test style when the other end is unknown", async () => {
+    const manifest = isometricDataset();
+    manifest.floors[0].equipment[0].energized_completed_at = null;
+    manifest.cables![1] = cable({ cable_id: "FDR-UNKNOWN", target_equipment_key: "EQ-UNKNOWN" });
+    const user = userEvent.setup();
+    render(<LayoutPlanPage />);
+
+    await user.click(await screen.findByRole("button", { name: "EQ-1: Not Energized" }));
+    await user.click(screen.getByRole("button", { name: "Energize today" }));
+    await user.click(screen.getByRole("button", { name: "EQ-FIX: Not Energized" }));
+    await user.click(screen.getByRole("button", { name: "Energize today" }));
+    expect(readLayoutOverrides()).toEqual({ "EQ-1": "energizeToday", "EQ-FIX": "energizeToday" });
+    const unknown = screen.getByRole("button", { name: "FDR-UNKNOWN: Testing Not Confirmed" });
+    expect(unknown.querySelector("[data-cable-state]")).toHaveAttribute("stroke-dasharray", "5 4");
+    const planned = screen.getByRole("button", { name: /FDR-IAD06-EQ-1-IAD06-EQ-FIX:.*Energized cable/ });
+    expect(planned.querySelector("[data-cable-state]")).toHaveAttribute("stroke", "#b91c1c");
+    await user.click(planned);
+    const details = within(screen.getByLabelText("Cable details"));
+    expect(details.getByText("EQ-1: Energize today")).toBeInTheDocument();
+    expect(details.getByText("EQ-FIX: Energize today")).toBeInTheDocument();
+  });
 
 
   it.each(["plan", "isometric"])("matches a standard notch with 34 small wheel events in %s view", async (view) => {

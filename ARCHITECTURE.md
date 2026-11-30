@@ -56,6 +56,7 @@ The automation runner owns recovery when publication fails after a write.
 | Open case status | [Python case rule](scripts/etl/case_status.py) and [frontend issue rule](frontend/src/utils/issueUtils.ts). [Shared test cases](scripts/tests/fixtures/case_status.json) check both runtimes. |
 | NETA completion and report evidence | [`build_pdm_dataset.py`](scripts/etl/build_pdm_dataset.py) publishes both facts. [`pdmUtils.ts`](frontend/src/utils/pdmUtils.ts) and [`equipmentReadinessUtils.ts`](frontend/src/utils/equipmentReadinessUtils.ts) derive their respective views. |
 | Cable test evidence and equipment energization readiness | [`cableTestUtils.ts`](frontend/src/utils/cableTestUtils.ts) and [`connectedCables.ts`](frontend/src/utils/connectedCables.ts). Equipment cable scope is specific to readiness. |
+| Layout 2.5D cable energization display | [`layoutPlanUtils.ts`](frontend/src/utils/layoutPlanUtils.ts) uses the effective statuses of both resolved endpoints. |
 | KPR lifecycle | [`equipment_lifecycle.json`](config/equipment_lifecycle.json) and [`build_kpr_summary.py`](scripts/etl/build_kpr_summary.py) |
 | CxAlloy status and pending equipment | [`build_cxalloy_report_status.py`](scripts/etl/build_cxalloy_report_status.py) publishes file evidence. [`equipmentUtils.ts`](frontend/src/utils/equipmentUtils.ts) applies the shared Overview/Equipment filter. |
 
@@ -318,9 +319,12 @@ EPS `Daily_test_report` files as well as MV daily results. `cableTestUtils.ts`
 first treats a Feeder Cable ATP filename in System Elements as an attached
 Infralink test report, then classifies the latest dated daily outcome when no
 report is attached, using failure first on a same-day tie.
-Cable test evidence and equipment
-energisation remain independent; equipment tracking exclusions do not remove
-physical cable connections. Global dashboard initial loading is unchanged.
+Layout 2.5D uses a dark red solid stroke when each resolved endpoint is
+`Energized` or `Energize today`. It derives the stroke and endpoint labels from
+the same effective equipment statuses used by the map, so local planning
+changes take effect immediately. Cable test evidence still drives test filters,
+counts and report warnings. Equipment tracking exclusions preserve physical
+cable connections. Global dashboard initial loading is unchanged.
 Layout carries equipment NETA report names and cable `Feeder Cable ATP` names
 from normalized System Elements. Its cable builder reuses Power Plan's ATP file
 index, matching each listed filename within the exact cable ID folder. The

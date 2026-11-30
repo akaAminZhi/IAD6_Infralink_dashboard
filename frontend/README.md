@@ -361,10 +361,13 @@ and Infralink updated; a passed EPS or MV daily result means tested with
 Infralink update pending.
 In Layout, partial daily evidence stays visible in the details but uses the
 unconfirmed line style until a completed test result is available.
-Installation Complete alone does not confirm testing. Green/blue solid and
-red/gray dashed lines distinguish these states, with text labels in the
-legend and details. NETA completion and missing report evidence are shown
-separately. Green cables whose Infralink status is updated without a listed
+Installation Complete alone does not confirm testing. The legend identifies
+the test styles and the dark red solid **Energized cable** style. A cable takes
+the energized style when each resolved endpoint is **Energized** or
+**Energize today**. **Cable details** shows the status of each endpoint alongside
+the test result. Adding or canceling a plan updates the line immediately in
+the current browser. Test filters, counts and report warnings still use the
+cable's test evidence. Cables whose Infralink status is updated without a listed
 Feeder Cable ATP or NETA report show an amber exclamation marker on the route,
 with the same warning in connected cable rows and cable details. The marker
 stays readable when zooming. Listed report names count as attachment evidence

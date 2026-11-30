@@ -31,13 +31,13 @@ import { getEquipmentNetaReportNames } from "../utils/netaReports";
 import { ALL_LAYOUT_FLOORS, buildCombinedLayoutScene, isometricLayoutEquipment, layoutCableGeometry, layoutFloorFootprint } from "../utils/layoutSceneUtils";
 import {
   DEVICE_KIND_LABELS, LAYOUT_VIEW_KEY, layoutCableLanes, layoutConnectionBounds, layoutDeviceHeight, layoutDeviceKind,
-  placedLayoutCables, projectLayoutPoint, projectedLayoutBounds, projectedLayoutRoomLabel,
+  placedLayoutCables, projectLayoutPoint, projectedLayoutBounds, projectedLayoutRoomLabel, type PlacedLayoutCable,
 } from "../utils/layoutIsometricUtils";
 import {
   baselineLayoutStatus, equipmentInLayoutSelection, interpolateLayoutTransform, insetEquipmentRect, layoutBounds,
-  layoutCanvasPoint, layoutEquipmentStatus, layoutManualEnergization, layoutRoomLabels,
+  layoutCableIsEnergized, layoutCanvasPoint, layoutEquipmentStatus, layoutManualEnergization, layoutRoomLabels,
   layoutSelectionRect, layoutViewportTransform, planLayoutSelection, rebaseLayoutTransform, type LayoutTransform,
-  LAYOUT_OVERRIDES_KEY, LAYOUT_STATUS_COLORS, LAYOUT_STATUS_LABELS, readLayoutOverrides,
+  ENERGIZED_LAYOUT_CABLE_LABEL, LAYOUT_OVERRIDES_KEY, LAYOUT_STATUS_COLORS, LAYOUT_STATUS_LABELS, readLayoutOverrides,
   visibleLayoutEquipment, visibleLayoutRegions, zoomLayoutViewport, type LayoutStatus,
 } from "../utils/layoutPlanUtils";
 
@@ -272,6 +272,14 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
     return { byId, byEquipment };
   }, [manifest]);
   const selectedCable = selectedCableId ? cableIndex.byId.get(selectedCableId) : undefined;
+  const selectedCableEndpoints = useMemo(() => {
+    if (selectedConnection) return selectedConnection;
+    if (!manifest || selectedCable?.connection_status !== "resolved") return;
+    if (combinedScene) return combinedScene.connections.find(({ cable }) => cable === selectedCable);
+    const allRows = manifest.floors.flatMap((floor, index) =>
+      visibleLayoutEquipment(manifest, floor.floor_id).filter((row) => index === 0 || !row.fixed));
+    return placedLayoutCables([selectedCable], allRows)[0];
+  }, [selectedConnection, selectedCable, combinedScene, manifest]);
   const selectedCableReports = useMemo(() => selectedCable
     ? getLayoutCableReportNames(selectedCable, netaReportManifest) : [], [selectedCable, netaReportManifest]);
   const sortedRows = useMemo(() => [...rows].sort((a, b) =>
@@ -390,6 +398,8 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
   const inspected = rows.find((row) => row.annotation_id === inspection?.annotationId);
   const query = search.trim().toUpperCase().replace(/^IAD06-/, "");
   const statusOf = (row: LayoutEquipmentRecord) => layoutEquipmentStatus(row, overrides, energizations.records);
+  const cableEndpointStatuses = ({ source, target }: PlacedLayoutCable) => [statusOf(source), statusOf(target)] as const;
+  const selectedCableStatuses = selectedCableEndpoints && cableEndpointStatuses(selectedCableEndpoints);
   const selectedManual = selected && layoutManualEnergization(selected, energizations.records);
   const selectedExcel = selected && baselineLayoutStatus(selected) === "energized";
   const selectedMatchedId = selected?.match_status === "matched" ? selected.matched_equipment_id : null;
@@ -766,7 +776,8 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
     const active = cableHighlightMode ? missingReportCableIds.has(cable.cable_id) : isCableActive(cable);
     const dimmed = cableHighlightMode ? !active : selectedCableId || selectionKeys.size ? !active : (!!query &&
       ![cable.cable_id, cable.source_equipment_key ?? "", cable.target_equipment_key ?? ""].some((key) => key.toUpperCase().includes(query)));
-    return <LayoutCable key={cable.cable_id} cable={cable} path={path} route={route} zone={zone} selected={selectedCableId === cable.cable_id}
+    return <LayoutCable key={cable.cable_id} cable={cable} energized={layoutCableIsEnergized(cableEndpointStatuses(connection))}
+      path={path} route={route} zone={zone} selected={selectedCableId === cable.cable_id}
       markerPoint={markerPoint} markerSize={Number.isFinite(pixelsPerUnit) && pixelsPerUnit > 0 ? 15 / pixelsPerUnit : 7}
       externalKind={connection.externalKind} hubEquipmentKey={connection.externalRoute?.hubEquipmentKey}
       active={active} dimmed={dimmed} selectionMode={selectionMode} onSelect={selectCable} />;
@@ -783,6 +794,11 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
       <p className="break-all">To: {selectedCable.target_equipment_key ?? "Unresolved"}
         {selectedConnection ? <span className="block text-xs text-muted-foreground">{equipmentFloorLabel(selectedConnection.target)}</span> : null}</p>
     </div>
+    {selectedCableStatuses ? <section aria-label="Cable energization" className="space-y-1 text-xs">
+      <h4 className="text-sm font-medium">{layoutCableIsEnergized(selectedCableStatuses) ? ENERGIZED_LAYOUT_CABLE_LABEL : "Endpoint energization"}</h4>
+      <p>{selectedCable.source_equipment_key}: {LAYOUT_STATUS_LABELS[selectedCableStatuses[0]]}</p>
+      <p>{selectedCable.target_equipment_key}: {LAYOUT_STATUS_LABELS[selectedCableStatuses[1]]}</p>
+    </section> : null}
     {selectedCable.connection_source === "mv_diagram" ? <p className="text-xs text-muted-foreground">Connection mapped from MV Equipment diagram.</p> : null}
     <p className="text-sm font-medium" style={{ color: LAYOUT_CABLE_TEST_STATES[layoutCableTestState(selectedCable)].color }}>{LAYOUT_CABLE_TEST_STATES[layoutCableTestState(selectedCable)].label}</p>
     {layoutCableMissingReport(selectedCable) ? <p className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
@@ -862,6 +878,10 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
         }}>
         {showCables ? <Cable className="mr-2 h-4 w-4" /> : <EyeOff className="mr-2 h-4 w-4" />}Cable connections ({connections.length})
       </Button>
+      <span className="inline-flex items-center gap-2" title="Both endpoints are Energized or set to Energize today.">
+        <svg width="22" height="8" aria-hidden="true"><line x1="0" x2="22" y1="4" y2="4" stroke={LAYOUT_STATUS_COLORS.energized.stroke} strokeWidth="2.5" /></svg>
+        {ENERGIZED_LAYOUT_CABLE_LABEL}
+      </span>
       {(Object.entries(LAYOUT_CABLE_TEST_STATES) as [LayoutCableTestState, (typeof LAYOUT_CABLE_TEST_STATES)[LayoutCableTestState]][]).map(([key, state]) =>
         <LegendToggle key={key} pressed={cableStateFilter === key} count={cableStateCounts[key]} accent={state.color}
           disabled={!cableStateCounts[key] && cableStateFilter !== key} controls="layout-cables layout-shared-feed-cables layout-underground-cables"
