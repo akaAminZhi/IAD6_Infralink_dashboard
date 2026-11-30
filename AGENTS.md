@@ -69,3 +69,17 @@ consumers. Check nearby tests and helpers before editing.
 - Review the diff for duplicate logic, dead code, and unrelated changes.
   Report checks actually run and any blocked verification. Update the owning
   document when its facts change.
+
+## Agent skills
+
+### Issue tracker
+
+Read [issue tracker](docs/agents/issue-tracker.md) when publishing or fetching specs and tickets. This repo uses local Markdown under `.scratch/`.
+
+### Triage labels
+
+Read [triage labels](docs/agents/triage-labels.md) when interpreting or changing a ticket’s status.
+
+### Domain docs
+
+Read [domain docs](docs/agents/domain.md) before exploring domain terminology or architectural decisions. This repo uses a single-context layout.
