@@ -14,7 +14,11 @@ import fitz
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from scripts.automation.layout_energization import layout_energization_equipment_id, read_layout_energizations
+from scripts.automation.layout_energization import (
+    eligible_layout_cable_ids,
+    layout_energization_equipment_id,
+    read_layout_energizations,
+)
 
 try:
     from .build_power_plan import FEEDER_CABLE_ATP_DIR, MV_REPORT_DIR, build_feeder_cable_atp_index, build_mv_test_index, normalize_equipment_key
@@ -208,6 +212,7 @@ def build_layout_plan(
         equipment_index, layout_keys, mv_test_index, feeder_cable_atp_index, eps_daily_test_index, mv_connections,
     )
     matched_ids = {layout_energization_equipment_id(record) for record in placements}
+    eligible_cable_ids = eligible_layout_cable_ids(cables)
     manual_energizations = read_layout_energizations(runtime_root)
     # Preserve all placements; the UI chooses the first fixed source floor per ID.
     payload = {
@@ -218,6 +223,8 @@ def build_layout_plan(
         "fixed_regions": shared_regions,
         "manual_energizations": [record.to_dict() for (field, target_id), record in manual_energizations.items()
                                  if field == "equipment_id" and record.energized and target_id in matched_ids],
+        "manual_cable_energizations": [record.to_dict() for (field, target_id), record in manual_energizations.items()
+                                       if field == "cable_id" and record.energized and target_id in eligible_cable_ids],
         "diagnostics": diagnostics,
         "cables": cables,
         "cable_diagnostics": cable_diagnostics,

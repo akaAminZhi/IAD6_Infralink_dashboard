@@ -26,6 +26,7 @@ function mergeRecords(
 
 export function useLayoutEnergizations(
   publishedEquipment: LayoutManualEnergization[] | undefined,
+  publishedCables: LayoutManualCableEnergization[] | undefined,
   refreshKey: number,
 ) {
   const local = useOperationsIdentity() === "local_operator";
@@ -35,8 +36,9 @@ export function useLayoutEnergizations(
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ kind: keyof EnergizationRecords; id: string; message: string } | null>(null);
-  const records = useMemo(() => (local && live) || mergeRecords(null, publishedEquipment ?? []),
-    [local, live, publishedEquipment]);
+  const records = useMemo(() => (local && live) || mergeRecords(null, [
+    ...(publishedEquipment ?? []), ...(publishedCables ?? []),
+  ]), [local, live, publishedEquipment, publishedCables]);
   const canEdit = local && live !== null && !loadError && !reloading;
 
   function retry() {

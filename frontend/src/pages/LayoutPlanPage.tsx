@@ -173,7 +173,9 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
   const [cableStateFilter, setCableStateFilter] = useState<LayoutCableTestState | "missing" | "energized" | null>(null);
   const [statusFilter, setStatusFilter] = useState<LayoutStatus | null>(null);
   const [manifest, setManifest] = useState<LayoutPlanManifest | null>(null);
-  const energizations = useLayoutEnergizations(manifest?.manual_energizations, refreshKey);
+  const energizations = useLayoutEnergizations(
+    manifest?.manual_energizations, manifest?.manual_cable_energizations, refreshKey,
+  );
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
   const [floorId, setFloorId] = useState("");

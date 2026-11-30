@@ -420,6 +420,7 @@ export interface LayoutPlanManifest {
   fixed_equipment: LayoutEquipmentRecord[];
   fixed_regions?: LayoutRegionRecord[];
   manual_energizations?: LayoutManualEnergization[];
+  manual_cable_energizations?: LayoutManualCableEnergization[];
   cables?: LayoutCableRecord[];
   cable_diagnostics?: { cable_id: string; reason: string; source_equipment_key: string | null; target_equipment_key: string | null }[];
   mv_daily_report_files?: SourceFileMetadata[];

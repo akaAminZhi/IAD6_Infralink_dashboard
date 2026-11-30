@@ -417,9 +417,11 @@ energization use red lightning and disable the planning button. The detail panel
 shows the active source and the time a manual record was saved.
 
 The local automation API stores decisions in `runtime/automation/layout_energizations.json`.
-The host sees saves and revocations immediately. Run dashboard ETL after an
-equipment change to publish the record in `layout_plan.json`, then reload Layout
-in other browsers. The **Revoke manual record** button works even after Excel
+The host sees equipment and cable saves and revocations immediately. Run
+`python scripts/etl/build_layout_plan.py` or normal dashboard ETL to publish
+the changes in `layout_plan.json`, then reload Layout in other browsers. If
+publication fails, rerun ETL using the saved decision. The equipment
+**Revoke manual record** button works even after Excel
 has supplied a date. The
 Excel completion date takes priority while present, and a retained manual record
 supplies the status when the date is blank. Existing local plans apply when both
@@ -429,10 +431,12 @@ for setup.
 For a cable, open **Cable details** from a route, a cable ID search or the
 equipment's **Connected cables** list. On the dashboard host, use **Confirm cable
 energized** after checking the full cable ID and both endpoints. The cable must
-have a unique ID and two resolved endpoints. **Revoke manual record** removes
-manual confirmation immediately. The route remains dark red when both endpoints
-still qualify. Otherwise it returns to its test style. The host loads saved
-cable records when Layout reopens.
+have a unique ID and two resolved endpoints. **Cable details** shows when a
+manual confirmation applies. **Revoke manual record** removes that evidence on
+the host immediately and in other browsers after publication and reload. Each
+browser then shows a dark red solid line if both endpoints are `Energized` or
+`Energize today`, in any combination. Otherwise it uses the cable's test style.
+`Energize today` plans apply only in the browser where they were set.
 Hover equipment, or focus it with the keyboard, to see a card with its full ID
 in 16px text and its electrical status without zooming. Escape dismisses the card;
 dragging/zooming/floor changes also dismiss it. Click/tap for the details panel.

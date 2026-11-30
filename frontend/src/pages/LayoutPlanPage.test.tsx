@@ -617,6 +617,44 @@ describe("2.5D Layout connections", () => {
     expect(live).not.toHaveBeenCalled();
   });
 
+  it("reloads published cable evidence and recalculates a revoked route from the viewer's statuses", async () => {
+    const manifest = isometricDataset();
+    const cableId = manifest.cables![0].cable_id;
+    const record: LayoutManualCableEnergization = {
+      cable_id: cableId, energized: true, revision: 1,
+      updated_at: "2026-11-24T19:00:00Z", updated_by: "local_operator",
+    };
+    const live = vi.spyOn(automationApi, "getLayoutEnergizations");
+    const user = userEvent.setup();
+    const { rerender } = render(<LayoutPlanPage />);
+    const name = new RegExp(`^${cableId}:`);
+    const stroke = () => screen.getByRole("button", { name }).querySelector("[data-cable-state]");
+    const details = () => within(screen.getByLabelText("Cable details"));
+
+    await screen.findByRole("button", { name });
+    expect(stroke()).toHaveAttribute("stroke-dasharray", "5 4");
+
+    fetchMock.mockResolvedValue({ ...manifest, manual_cable_energizations: [record] });
+    rerender(<LayoutPlanPage refreshKey={1} />);
+    await waitFor(() => expect(stroke()).toHaveAttribute("stroke", "#b91c1c"));
+    expect(stroke()).not.toHaveAttribute("stroke-dasharray");
+    await user.click(screen.getByRole("button", { name }));
+    expect(details().getByText("From manual cable energization")).toBeInTheDocument();
+    expect(details().queryByRole("button", { name: /manual record|confirm cable/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "EQ-FIX: Not Energized" }));
+    await user.click(screen.getByRole("button", { name: "Energize today" }));
+    fetchMock.mockResolvedValue({ ...manifest, manual_cable_energizations: [] });
+    rerender(<LayoutPlanPage refreshKey={2} />);
+    await user.click(await screen.findByRole("button", { name }));
+    expect(stroke()).toHaveAttribute("stroke", "#b91c1c");
+    expect(details().getByText("From both endpoint statuses")).toBeInTheDocument();
+    expect(details().queryByText("From manual cable energization")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reset local statuses" }));
+    expect(stroke()).toHaveAttribute("stroke-dasharray", "5 4");
+    expect(live).not.toHaveBeenCalled();
+  });
+
   it.each(["duplicate ID", "ambiguous status", "unresolved status", "blank endpoint"])(
     "shows diagnostics and disallows manual cable edits for a %s", async (problem) => {
       const manifest = isometricDataset();

@@ -166,6 +166,7 @@ def test_cable_energization_requires_a_unique_resolved_id_and_retains_the_revoke
 
     manifest = rebuild()
     assert manifest["manual_energizations"] == []
+    assert manifest["manual_cable_energizations"] == []
     monkeypatch.setenv("AUTOMATION_LOCAL_AUTH_BYPASS", "true")
     app = create_app(config)
     local = TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 12345))
@@ -197,12 +198,35 @@ def test_cable_energization_requires_a_unique_resolved_id_and_retains_the_revoke
         "equipment_id": "IAD06-EQ-FIX", "energized": True, "expected_revision": 0, "confirmed": True,
     })
     assert device.status_code == 200
-    assert rebuild()["manual_energizations"] == [device.json()]
+    assert json.loads(output.read_text())["manual_cable_energizations"] == []
+    published = rebuild()
+    assert published["manual_energizations"] == [device.json()]
+    assert published["manual_cable_energizations"] == [saved.json()]
+
+    # Changing the source can make an existing active record ineligible.
+    equipment["records"].append({"equipment_id": cable, "equipment_type": "Feeder Cable - LV"})
+    equipment_path.write_text(json.dumps(equipment))
+    assert rebuild()["manual_cable_energizations"] == []
+    assert local.get(url).json()["records"] == [saved.json(), device.json()]
+    equipment["records"].pop()
+    equipment_path.write_text(json.dumps(equipment))
+    assert rebuild()["manual_cable_energizations"] == [saved.json()]
 
     revoked = local.put(url, json={**mark, "energized": False, "expected_revision": 1})
     assert revoked.status_code == 200
     assert revoked.json()["energized"] is False
     assert revoked.json()["revision"] == 2
+    # A failed publication leaves both the local save and the prior snapshot intact.
+    with monkeypatch.context() as publication:
+        def fail_write(path, payload):
+            raise OSError("publication unavailable")
+
+        publication.setattr("scripts.etl.build_layout_plan.write_json", fail_write)
+        with pytest.raises(OSError, match="publication unavailable"):
+            rebuild()
+    assert local.get(url).json()["records"] == [revoked.json(), device.json()]
+    assert json.loads(output.read_text())["manual_cable_energizations"] == [saved.json()]
+    assert rebuild()["manual_cable_energizations"] == []
     assert local.put(url, json=mark).status_code == 409
     assert local.get(url).json()["records"] == [revoked.json(), device.json()]
 

@@ -56,7 +56,7 @@ The automation runner owns recovery when publication fails after a write.
 | Open case status | [Python case rule](scripts/etl/case_status.py) and [frontend issue rule](frontend/src/utils/issueUtils.ts). [Shared test cases](scripts/tests/fixtures/case_status.json) check both runtimes. |
 | NETA completion and report evidence | [`build_pdm_dataset.py`](scripts/etl/build_pdm_dataset.py) publishes both facts. [`pdmUtils.ts`](frontend/src/utils/pdmUtils.ts) and [`equipmentReadinessUtils.ts`](frontend/src/utils/equipmentReadinessUtils.ts) derive their respective views. |
 | Cable test evidence and equipment energization readiness | [`cableTestUtils.ts`](frontend/src/utils/cableTestUtils.ts) and [`connectedCables.ts`](frontend/src/utils/connectedCables.ts). Equipment cable scope is specific to readiness. |
-| Layout 2.5D cable energization display | [`layoutPlanUtils.ts`](frontend/src/utils/layoutPlanUtils.ts) uses the effective statuses of both resolved endpoints or an active local manual cable record. [`layout_energization.py`](scripts/automation/layout_energization.py) owns eligibility for saving manual cable records. |
+| Layout 2.5D cable energization display | [`layoutPlanUtils.ts`](frontend/src/utils/layoutPlanUtils.ts) uses the effective statuses of both resolved endpoints or an active manual cable record. [`layout_energization.py`](scripts/automation/layout_energization.py) owns cable eligibility for local writes and ETL publication. |
 | KPR lifecycle | [`equipment_lifecycle.json`](config/equipment_lifecycle.json) and [`build_kpr_summary.py`](scripts/etl/build_kpr_summary.py) |
 | CxAlloy status and pending equipment | [`build_cxalloy_report_status.py`](scripts/etl/build_cxalloy_report_status.py) publishes file evidence. [`equipmentUtils.ts`](frontend/src/utils/equipmentUtils.ts) applies the shared Overview/Equipment filter. |
 
@@ -332,7 +332,15 @@ The local energization API and store distinguish `equipment_id` and
 unique ID with two resolved endpoint keys in the Layout manifest. Writes check
 the expected revision under the existing lock and retain revoked revisions.
 The host applies a successful write immediately and loads cable records through
-the direct local API when Layout reopens.
+the direct local API when Layout reopens. Layout ETL writes active records for
+eligible cables to `layout_plan.json` in `manual_cable_energizations`. Other
+browsers load that snapshot on page reload. Older manifests can omit the field,
+and an empty array means the current snapshot has no active cable records.
+Equipment records continue through `manual_energizations`. A publication failure
+leaves the saved local decision available for the next ETL run. After revoked
+evidence disappears, each browser derives the cable style from its own effective
+endpoint statuses, including its local `Energize today` plans.
+
 Layout carries equipment NETA report names and cable `Feeder Cable ATP` names
 from normalized System Elements. Its cable builder reuses Power Plan's ATP file
 index, matching each listed filename within the exact cable ID folder. The
