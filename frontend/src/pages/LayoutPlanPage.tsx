@@ -170,8 +170,7 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
   const [hasIsometric, setHasIsometric] = useState(isometric);
   const [selectedCableId, setSelectedCableId] = useState<string | null>(null);
   const [showCables, setShowCables] = useState(true);
-  const [highlightMissingReports, setHighlightMissingReports] = useState(false);
-  const [cableStateFilter, setCableStateFilter] = useState<LayoutCableTestState | null>(null);
+  const [cableStateFilter, setCableStateFilter] = useState<LayoutCableTestState | "missing" | "energized" | null>(null);
   const [statusFilter, setStatusFilter] = useState<LayoutStatus | null>(null);
   const [manifest, setManifest] = useState<LayoutPlanManifest | null>(null);
   const energizations = useLayoutEnergizations(manifest?.manual_energizations, refreshKey);
@@ -250,27 +249,47 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
   const cableStateCounts = useMemo(() => connections.reduce<Record<LayoutCableTestState, number>>((counts, { cable }) => {
     counts[layoutCableTestState(cable)] += 1; return counts;
   }, { updated: 0, pending: 0, failed: 0, unconfirmed: 0 }), [connections]);
-  // Legend-driven highlight: "missing report" or one test state, never both.
-  const cableHighlightMode = highlightMissingReports || cableStateFilter !== null;
-  const highlightConnections = useMemo(() => highlightMissingReports ? missingReportConnections
-    : cableStateFilter ? connections.filter(({ cable }) => layoutCableTestState(cable) === cableStateFilter) : [],
-  [highlightMissingReports, cableStateFilter, missingReportConnections, connections]);
-  const missingReportCableIds = useMemo(() => new Set(highlightConnections.map(({ cable }) => cable.cable_id)), [highlightConnections]);
-  const missingReportEndpointKeys = useMemo(() => new Set(highlightConnections.flatMap(({ cable }) =>
-    [cable.source_equipment_key, cable.target_equipment_key])), [highlightConnections]);
   const cableGeometry = useMemo(() => !isometric ? [] : combined && combinedScene ? combinedScene.geometry
     : layoutCableGeometry(connections), [connections, combined, combinedScene, isometric]);
   const connectionIds = useMemo(() => new Set(connections.map((item) => item.cable.cable_id)), [connections]);
   const cableIndex = useMemo(() => {
     const byId = new Map<string, LayoutCableRecord>(), byEquipment = new Map<string, LayoutCableRecord[]>();
+    const duplicateIds = new Set<string>();
     for (const cable of manifest?.cables ?? []) {
+      if (byId.has(cable.cable_id)) {
+        duplicateIds.add(cable.cable_id);
+        continue;
+      }
       byId.set(cable.cable_id, cable);
       for (const key of new Set([cable.source_equipment_key, cable.target_equipment_key])) {
         if (key) { const items = byEquipment.get(key) ?? []; items.push(cable); byEquipment.set(key, items); }
       }
     }
-    return { byId, byEquipment };
+    const eligibleIds = new Set([...byId.values()].filter((cable) =>
+      cable.connection_status === "resolved" && !duplicateIds.has(cable.cable_id) &&
+      cable.cable_id.trim() && cable.source_equipment_key?.trim() && cable.target_equipment_key?.trim(),
+    ).map((cable) => cable.cable_id));
+    return { byId, byEquipment, duplicateIds, eligibleIds };
   }, [manifest]);
+  const statusOf = useCallback((row: LayoutEquipmentRecord) => layoutEquipmentStatus(row, overrides, energizations.records),
+    [overrides, energizations.records]);
+  const cableEndpointStatuses = useCallback(({ source, target }: Pick<PlacedLayoutCable, "source" | "target">) =>
+    [statusOf(source), statusOf(target)] as const, [statusOf]);
+  const manualCableRecord = useCallback((id: string) => cableIndex.eligibleIds.has(id)
+    ? energizations.cableRecords.get(id) : undefined, [cableIndex.eligibleIds, energizations.cableRecords]);
+  const energizedConnections = useMemo(() => connections.filter((connection) =>
+    layoutCableIsEnergized(cableEndpointStatuses(connection), manualCableRecord(connection.cable.cable_id)?.energized)),
+  [connections, cableEndpointStatuses, manualCableRecord]);
+  const energizedCableIds = useMemo(() => new Set(energizedConnections.map(({ cable }) => cable.cable_id)), [energizedConnections]);
+  const cableHighlightMode = cableStateFilter !== null;
+  const highlightConnections = useMemo(() => {
+    if (cableStateFilter === "missing") return missingReportConnections;
+    if (cableStateFilter === "energized") return energizedConnections;
+    return cableStateFilter ? connections.filter(({ cable }) => layoutCableTestState(cable) === cableStateFilter) : [];
+  }, [cableStateFilter, missingReportConnections, energizedConnections, connections]);
+  const highlightedCableIds = useMemo(() => new Set(highlightConnections.map(({ cable }) => cable.cable_id)), [highlightConnections]);
+  const highlightedEndpointKeys = useMemo(() => new Set(highlightConnections.flatMap(({ cable }) =>
+    [cable.source_equipment_key, cable.target_equipment_key])), [highlightConnections]);
   const selectedCable = selectedCableId ? cableIndex.byId.get(selectedCableId) : undefined;
   const selectedCableEndpoints = useMemo(() => {
     if (selectedConnection) return selectedConnection;
@@ -338,7 +357,8 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
   const svgBounds = isometric ? { x: bounds.x - bounds.width * overscan, y: bounds.y - bounds.height * overscan,
     width: bounds.width * (1 + overscan * 2), height: bounds.height * (1 + overscan * 2) } : bounds;
   const drawnRows = isometric ? projectedRows.filter(({ extent }) => overlapsViewport(extent, renderBounds)).map(({ row }) => row) : rows;
-  const drawnCables = isometric ? cableGeometry.filter(({ extent }) => overlapsViewport(extent, renderBounds)) : [];
+  const drawnCables = isometric ? cableGeometry.filter(({ connection, extent }) =>
+    (cableStateFilter !== "energized" || energizedCableIds.has(connection.cable.cable_id)) && overlapsViewport(extent, renderBounds)) : [];
   const pixelsPerUnit = mapSize.width && mapSize.height
     ? Math.min(mapSize.width / bounds.width, mapSize.height / bounds.height)
     : Number.POSITIVE_INFINITY;
@@ -391,19 +411,24 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
     [cable.source_equipment_key, cable.target_equipment_key])]), [selectionKeys, focusConnections]);
   const cableEndpointKeys = selectedCable ? [selectedCable.source_equipment_key, selectedCable.target_equipment_key] : [];
   const rowIsDimmed = (row: LayoutEquipmentRecord) => statusFilter ? statusOf(row) !== statusFilter
-    : isometric && cableHighlightMode ? !missingReportEndpointKeys.has(row.equipment_key)
+    : isometric && cableHighlightMode ? !highlightedEndpointKeys.has(row.equipment_key)
     : isometric && selectedCable ? !cableEndpointKeys.includes(row.equipment_key)
     : selectionKeys.size ? !connectedKeys.has(row.equipment_key)
     : !!query && !row.equipment_key.includes(query);
   const inspected = rows.find((row) => row.annotation_id === inspection?.annotationId);
   const query = search.trim().toUpperCase().replace(/^IAD06-/, "");
-  const statusOf = (row: LayoutEquipmentRecord) => layoutEquipmentStatus(row, overrides, energizations.records);
-  const cableEndpointStatuses = ({ source, target }: Pick<PlacedLayoutCable, "source" | "target">) => [statusOf(source), statusOf(target)] as const;
   const selectedCableStatuses = selectedCableEndpoints && cableEndpointStatuses(selectedCableEndpoints);
+  const selectedCableManual = selectedCable && manualCableRecord(selectedCable.cable_id);
+  const selectedCableEnergized = layoutCableIsEnergized(selectedCableStatuses, selectedCableManual?.energized);
+  const selectedCableEditable = energizations.local && selectedCableId !== null && cableIndex.eligibleIds.has(selectedCableId);
+  const energizationEditDisabled = !energizations.canEdit || energizations.saving;
+  const selectedCableSaveError = energizations.saveError?.kind === "cable" &&
+    energizations.saveError.id === selectedCableId ? energizations.saveError.message : null;
   const selectedManual = selected && layoutManualEnergization(selected, energizations.records);
   const selectedExcel = selected && baselineLayoutStatus(selected) === "energized";
   const selectedMatchedId = selected?.match_status === "matched" ? selected.matched_equipment_id : null;
-  const selectedSaveError = energizations.saveError?.equipmentId === selectedMatchedId ? energizations.saveError : null;
+  const selectedSaveError = energizations.saveError?.kind === "equipment" &&
+    energizations.saveError.id === selectedMatchedId ? energizations.saveError : null;
   const selectedRows = useMemo(() => [...new Map(rows.filter((row) => selectionKeys.has(row.equipment_key)).map((row) => [row.equipment_key, row])).values()], [rows, selectionKeys]);
   const eligibleRows = selectedRows.filter((row) => statusOf(row) !== "energized" && statusOf(row) !== "energizeToday");
   const cableDiagnosticCounts = useMemo(() => (manifest?.cable_diagnostics ?? []).reduce<Record<string, number>>((counts, item) => {
@@ -716,14 +741,14 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
   }
 
   function clearHighlights() {
-    setHighlightMissingReports(false); setCableStateFilter(null); setStatusFilter(null);
+    setCableStateFilter(null); setStatusFilter(null);
   }
 
-  function toggleCableHighlight(next: "missing" | LayoutCableTestState) {
-    const active = next === "missing" ? highlightMissingReports : cableStateFilter === next;
+  function toggleCableHighlight(next: "missing" | "energized" | LayoutCableTestState) {
+    const active = cableStateFilter === next;
     clearFocus();
     if (active) return;
-    if (next === "missing") setHighlightMissingReports(true); else setCableStateFilter(next);
+    setCableStateFilter(next);
     setShowCables(true); setSelectionMode(false); setSelectionBox(null);
   }
 
@@ -759,7 +784,7 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
   const equipmentFloorLabel = (row: LayoutEquipmentRecord) => row.fixed ? "Shared Outdoor Equipment"
     : manifest.floors.find((floor) => floor.floor_id === row.source_floor_id)?.label ?? "Floor equipment";
   const isCableActive = (cable: LayoutCableRecord) => selectedCableId ? selectedCableId === cable.cable_id : focusedCableIds.has(cable.cable_id);
-  const isCableHighlighted = (cable: LayoutCableRecord) => cableHighlightMode ? missingReportCableIds.has(cable.cable_id) : isCableActive(cable);
+  const isCableHighlighted = (cable: LayoutCableRecord) => cableHighlightMode ? highlightedCableIds.has(cable.cable_id) : isCableActive(cable);
   const undergroundCables = drawnCables.filter(({ route }) => route === "underground");
   const aboveGroundCables = drawnCables.filter(({ route }) => route !== "underground");
   const backgroundFeeds = aboveGroundCables.filter(({ connection }) => connection.externalKind === "shared-feed" &&
@@ -773,15 +798,20 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
     : combinedScene ? [{ id: floorId, rect: combinedScene.floorFootprint, raised: floorId !== manifest.floors[0].floor_id }] : [];
   const renderCable = ({ connection, path, markerPoint, route, zone }: (typeof cableGeometry)[number]) => {
     const cable = connection.cable;
-    const active = cableHighlightMode ? missingReportCableIds.has(cable.cable_id) : isCableActive(cable);
+    const active = isCableHighlighted(cable);
     const dimmed = cableHighlightMode ? !active : selectedCableId || selectionKeys.size ? !active : (!!query &&
       ![cable.cable_id, cable.source_equipment_key ?? "", cable.target_equipment_key ?? ""].some((key) => key.toUpperCase().includes(query)));
-    return <LayoutCable key={cable.cable_id} cable={cable} energized={layoutCableIsEnergized(cableEndpointStatuses(connection))}
+    return <LayoutCable key={cable.cable_id} cable={cable} energized={energizedCableIds.has(cable.cable_id)}
       path={path} route={route} zone={zone} selected={selectedCableId === cable.cable_id}
       markerPoint={markerPoint} markerSize={Number.isFinite(pixelsPerUnit) && pixelsPerUnit > 0 ? 15 / pixelsPerUnit : 7}
       externalKind={connection.externalKind} hubEquipmentKey={connection.externalRoute?.hubEquipmentKey}
       active={active} dimmed={dimmed} selectionMode={selectionMode} onSelect={selectCable} />;
   };
+
+  const energizationLoadError = energizations.loadError ? <div className="flex items-center justify-between gap-2">
+    <p role="alert" className="text-xs text-muted-foreground">Unable to load local energization records.</p>
+    <Button variant="ghost" onClick={energizations.retry}>Retry</Button>
+  </div> : null;
 
   const cableDetails = selectedCable ? <div key={selectedCable.cable_id} className="space-y-3" aria-label="Cable details">
     <div className="flex items-start justify-between gap-2"><h3 className="text-sm font-semibold">Cable connection</h3>
@@ -794,11 +824,30 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
       <p className="break-all">To: {selectedCable.target_equipment_key ?? "Unresolved"}
         {selectedConnection ? <span className="block text-xs text-muted-foreground">{equipmentFloorLabel(selectedConnection.target)}</span> : null}</p>
     </div>
-    {selectedCableStatuses ? <section aria-label="Cable energization" className="space-y-1 text-xs">
-      <h4 className="text-sm font-medium">{layoutCableIsEnergized(selectedCableStatuses) ? ENERGIZED_LAYOUT_CABLE_LABEL : "Endpoint energization"}</h4>
-      <p>{selectedCable.source_equipment_key}: {LAYOUT_STATUS_LABELS[selectedCableStatuses[0]]}</p>
-      <p>{selectedCable.target_equipment_key}: {LAYOUT_STATUS_LABELS[selectedCableStatuses[1]]}</p>
+    {selectedCableStatuses || selectedCableEnergized || selectedCableEditable ? <section aria-label="Cable energization" className="space-y-2 text-xs">
+      {selectedCableStatuses || selectedCableEnergized ? <>
+        <h4 className="text-sm font-medium">{selectedCableEnergized ? ENERGIZED_LAYOUT_CABLE_LABEL : "Endpoint energization"}</h4>
+        {selectedCableStatuses ? <>
+          <p>{selectedCable.source_equipment_key}: {LAYOUT_STATUS_LABELS[selectedCableStatuses[0]]}</p>
+          <p>{selectedCable.target_equipment_key}: {LAYOUT_STATUS_LABELS[selectedCableStatuses[1]]}</p>
+        </> : null}
+      </> : null}
+      {selectedCableManual?.energized ? <p>From manual cable energization</p> : null}
+      {layoutCableIsEnergized(selectedCableStatuses) ? <p>From both endpoint statuses</p> : null}
+      {selectedCableEditable ? <>
+        {selectedCableManual?.energized ? <Button variant="outline" disabled={energizationEditDisabled}
+          onClick={() => void energizations.save(selectedCable.cable_id, false, "cable")}>Revoke manual record</Button>
+          : <Button variant="outline" disabled={energizationEditDisabled} onClick={() => {
+            const { cable_id, source_equipment_key, target_equipment_key } = selectedCable;
+            if (window.confirm(`Confirm that cable ${cable_id} from ${source_equipment_key} to ${target_equipment_key} is energized.`)) {
+              void energizations.save(cable_id, true, "cable");
+            }
+          }}>Confirm cable energized</Button>}
+        {energizationLoadError}
+        {selectedCableSaveError ? <p role="alert" className="text-sm text-red-700">{selectedCableSaveError}</p> : null}
+      </> : null}
     </section> : null}
+    {cableIndex.duplicateIds.has(selectedCable.cable_id) ? <p className="text-xs text-amber-700">Ambiguous cable ID.</p> : null}
     {selectedCable.connection_source === "mv_diagram" ? <p className="text-xs text-muted-foreground">Connection mapped from MV Equipment diagram.</p> : null}
     <p className="text-sm font-medium" style={{ color: LAYOUT_CABLE_TEST_STATES[layoutCableTestState(selectedCable)].color }}>{LAYOUT_CABLE_TEST_STATES[layoutCableTestState(selectedCable)].label}</p>
     {layoutCableMissingReport(selectedCable) ? <p className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
@@ -878,18 +927,20 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
         }}>
         {showCables ? <Cable className="mr-2 h-4 w-4" /> : <EyeOff className="mr-2 h-4 w-4" />}Cable connections ({connections.length})
       </Button>
-      <span className="inline-flex items-center gap-2" title="Both endpoints are Energized or set to Energize today.">
+      <LegendToggle pressed={cableStateFilter === "energized"} count={energizedConnections.length} accent={LAYOUT_STATUS_COLORS.energized.stroke}
+        controls="layout-cables layout-shared-feed-cables layout-underground-cables"
+        title="Show only energized cables in this view." onClick={() => toggleCableHighlight("energized")}>
         <svg width="22" height="8" aria-hidden="true"><line x1="0" x2="22" y1="4" y2="4" stroke={LAYOUT_STATUS_COLORS.energized.stroke} strokeWidth="2.5" /></svg>
         {ENERGIZED_LAYOUT_CABLE_LABEL}
-      </span>
+      </LegendToggle>
       {(Object.entries(LAYOUT_CABLE_TEST_STATES) as [LayoutCableTestState, (typeof LAYOUT_CABLE_TEST_STATES)[LayoutCableTestState]][]).map(([key, state]) =>
         <LegendToggle key={key} pressed={cableStateFilter === key} count={cableStateCounts[key]} accent={state.color}
           disabled={!cableStateCounts[key] && cableStateFilter !== key} controls="layout-cables layout-shared-feed-cables layout-underground-cables"
           title={`Highlight ${state.label} cables on this floor.`} onClick={() => toggleCableHighlight(key)}>
           <svg width="22" height="8" aria-hidden="true"><line x1="0" x2="22" y1="4" y2="4" stroke={state.color} strokeWidth="2.5" strokeDasharray={state.dash} /></svg>{state.label}
         </LegendToggle>)}
-      <LegendToggle pressed={highlightMissingReports} count={missingReportConnections.length} accent="#b45309" tone="text-amber-800"
-        disabled={!missingReportConnections.length && !highlightMissingReports} controls="layout-cables layout-shared-feed-cables layout-underground-cables"
+      <LegendToggle pressed={cableStateFilter === "missing"} count={missingReportConnections.length} accent="#b45309" tone="text-amber-800"
+        disabled={!missingReportConnections.length && cableStateFilter !== "missing"} controls="layout-cables layout-shared-feed-cables layout-underground-cables"
         title={LAYOUT_CABLE_MISSING_REPORT_MESSAGE} onClick={() => toggleCableHighlight("missing")}>
         <CircleAlert className="h-4 w-4 fill-amber-100" aria-hidden="true" />Infralink updated · Report missing
       </LegendToggle>
@@ -1075,16 +1126,13 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
             }}><Zap className="h-4 w-4 text-orange-500" />Energize today</Button>
           {energizations.local && selectedMatchedId ? <>
             <Button className="w-full gap-2" variant="outline"
-              disabled={!energizations.canEdit || energizations.saving || !!selectedExcel || !!selectedManual}
+              disabled={energizationEditDisabled || !!selectedExcel || !!selectedManual}
               onClick={() => {
                 if (window.confirm(`Confirm that ${selectedMatchedId} is energized.`)) {
                   void energizations.save(selectedMatchedId, true);
                 }
               }}><Zap className="h-4 w-4 text-red-700" aria-hidden="true" />Energized</Button>
-            {energizations.loadError ? <div className="flex items-center justify-between gap-2">
-              <p role="alert" className="text-xs text-muted-foreground">Unable to load local energization records.</p>
-              <Button variant="ghost" onClick={energizations.retry}>Retry</Button>
-            </div> : null}
+            {selectedCableEditable ? null : energizationLoadError}
             {selectedSaveError ? <p role="alert" className="text-sm text-red-700">{selectedSaveError.message}</p> : null}
           </> : null}
           <p className="text-xs text-muted-foreground">{equipmentFloorLabel(selected)} · {selected.match_status}</p>
@@ -1112,7 +1160,7 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
               const next = { ...overrides }; delete next[selected.equipment_key]; saveOverrides(next);
             }}>Reset local override</Button>
             {energizations.local && selectedMatchedId && selectedManual ? <Button variant="outline"
-              disabled={!energizations.canEdit || energizations.saving}
+              disabled={energizationEditDisabled}
               onClick={() => void energizations.save(selectedMatchedId, false)}>Revoke manual record</Button> : null}
           </div>
         </div> : !selectedCable && !unplacedEquipment ? <p className="text-sm text-muted-foreground">Select equipment or confirm a search suggestion to view its details.</p> : null}

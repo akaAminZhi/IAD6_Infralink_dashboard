@@ -18,7 +18,7 @@ import type {
   SiteDailyReport, SavedSiteDailyReport, TestSite,
 } from "../types/automation";
 import type { NetaPositionBaselineInput, NetaPositionBaselines } from "../types/netaPositions";
-import type { LayoutManualEnergization } from "../types/data";
+import type { LayoutEnergizationRecord, LayoutManualCableEnergization, LayoutManualEnergization } from "../types/data";
 import { isLocalOperationsMode } from "./localOperations";
 
 const API_BASE =
@@ -37,13 +37,23 @@ export function getAutomationAccess() {
 }
 
 export function getLayoutEnergizations() {
-  return request<{ records: LayoutManualEnergization[] }>("/layout-energizations");
+  return request<{ records: LayoutEnergizationRecord[] }>("/layout-energizations");
 }
 
 export function saveLayoutEnergization(equipmentId: string, energized: boolean, expectedRevision: number) {
-  return request<LayoutManualEnergization>("/layout-energizations", {
+  return putLayoutEnergization<LayoutManualEnergization>({ equipment_id: equipmentId }, energized, expectedRevision);
+}
+
+export function saveLayoutCableEnergization(cableId: string, energized: boolean, expectedRevision: number) {
+  return putLayoutEnergization<LayoutManualCableEnergization>({ cable_id: cableId }, energized, expectedRevision);
+}
+
+function putLayoutEnergization<T extends LayoutEnergizationRecord>(
+  target: { equipment_id: string } | { cable_id: string }, energized: boolean, expectedRevision: number,
+) {
+  return request<T>("/layout-energizations", {
     method: "PUT",
-    body: JSON.stringify({ equipment_id: equipmentId, energized, expected_revision: expectedRevision, confirmed: energized }),
+    body: JSON.stringify({ ...target, energized, expected_revision: expectedRevision, confirmed: energized }),
   });
 }
 

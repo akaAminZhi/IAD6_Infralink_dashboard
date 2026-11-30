@@ -33,12 +33,21 @@ class SchemaRecord:
 
 
 @dataclass(slots=True)
-class LayoutManualEnergization(SchemaRecord):
-    equipment_id: str
+class LayoutEnergizationEvidence(SchemaRecord):
     energized: bool
     revision: int
     updated_at: str
     updated_by: str
+
+
+@dataclass(slots=True)
+class LayoutManualEnergization(LayoutEnergizationEvidence):
+    equipment_id: str
+
+
+@dataclass(slots=True)
+class LayoutManualCableEnergization(LayoutEnergizationEvidence):
+    cable_id: str
 
 
 @dataclass(slots=True)

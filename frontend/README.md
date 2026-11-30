@@ -364,12 +364,15 @@ unconfirmed line style until a completed test result is available.
 Installation Complete alone does not confirm testing. The legend identifies
 the test styles and the dark red solid **Energized cable** style. A cable takes
 the energized style when each resolved endpoint is **Energized** or
-**Energize today**. **Cable details** shows the status of each endpoint alongside
-the test result. Adding or canceling a plan updates the line immediately in
-the current browser. Test filters, counts and report warnings still use the
-cable's test evidence. Cables whose Infralink status is updated without a listed
-Feeder Cable ATP or NETA report show an amber exclamation marker on the route,
-with the same warning in connected cable rows and cable details. The marker
+**Energize today**, or when an active manual cable record applies. Click
+**Energized cable** to show only those routes in the current view. Click it
+again to restore other routes. **Cable details** shows the endpoint statuses
+and manual confirmation alongside the test result. Adding or canceling a
+plan updates the line immediately in the current browser. Test filters, counts
+and report warnings still use the cable's test evidence. Cables whose Infralink
+status is updated without a listed Feeder Cable ATP or NETA report show an
+amber exclamation marker on the route, with the same warning in connected cable
+rows and cable details. The marker
 stays readable when zooming. Listed report names count as attachment evidence
 even if the local PDF has not been downloaded; existing missing-file messages
 still identify those downloads separately. **Highlight missing reports (count)**
@@ -414,13 +417,22 @@ energization use red lightning and disable the planning button. The detail panel
 shows the active source and the time a manual record was saved.
 
 The local automation API stores decisions in `runtime/automation/layout_energizations.json`.
-The host sees saves and revocations immediately. Run dashboard ETL after a change
-to publish it in `layout_plan.json`, then reload Layout in other browsers. The
-**Revoke manual record** button works even after Excel has supplied a date. The
+The host sees saves and revocations immediately. Run dashboard ETL after an
+equipment change to publish the record in `layout_plan.json`, then reload Layout
+in other browsers. The **Revoke manual record** button works even after Excel
+has supplied a date. The
 Excel completion date takes priority while present, and a retained manual record
 supplies the status when the date is blank. Existing local plans apply when both
 sources are absent. See [localhost operator access](../docs/DATA_OPERATIONS.md#optional-localhost-access-without-sign-in)
 for setup.
+
+For a cable, open **Cable details** from a route, a cable ID search or the
+equipment's **Connected cables** list. On the dashboard host, use **Confirm cable
+energized** after checking the full cable ID and both endpoints. The cable must
+have a unique ID and two resolved endpoints. **Revoke manual record** removes
+manual confirmation immediately. The route remains dark red when both endpoints
+still qualify. Otherwise it returns to its test style. The host loads saved
+cable records when Layout reopens.
 Hover equipment, or focus it with the keyboard, to see a card with its full ID
 in 16px text and its electrical status without zooming. Escape dismisses the card;
 dragging/zooming/floor changes also dismiss it. Click/tap for the details panel.

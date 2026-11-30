@@ -16,8 +16,10 @@ export const LAYOUT_STATUS_COLORS: Record<LayoutStatus, { fill: string; stroke: 
 export const LAYOUT_OVERRIDES_KEY = "iad6-layout-status-overrides-v1";
 export const ENERGIZED_LAYOUT_CABLE_LABEL = "Energized cable";
 
-export function layoutCableIsEnergized(endpointStatuses: readonly [LayoutStatus, LayoutStatus]): boolean {
-  return endpointStatuses.every((status) => status === "energized" || status === "energizeToday");
+export function layoutCableIsEnergized(
+  endpointStatuses: readonly [LayoutStatus, LayoutStatus] | undefined, manuallyEnergized = false,
+): boolean {
+  return manuallyEnergized || (endpointStatuses?.every((status) => status === "energized" || status === "energizeToday") ?? false);
 }
 
 export function baselineLayoutStatus(record: LayoutEquipmentRecord): LayoutStatus {

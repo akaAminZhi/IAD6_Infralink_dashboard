@@ -396,13 +396,22 @@ export interface LayoutFloorRecord {
   regions?: LayoutRegionRecord[];
 }
 
-export interface LayoutManualEnergization {
-  equipment_id: string;
+interface LayoutEnergizationEvidence {
   energized: boolean;
   revision: number;
   updated_at: string;
   updated_by: string;
 }
+
+export interface LayoutManualEnergization extends LayoutEnergizationEvidence {
+  equipment_id: string;
+}
+
+export interface LayoutManualCableEnergization extends LayoutEnergizationEvidence {
+  cable_id: string;
+}
+
+export type LayoutEnergizationRecord = LayoutManualEnergization | LayoutManualCableEnergization;
 
 export interface LayoutPlanManifest {
   generated_at: string;

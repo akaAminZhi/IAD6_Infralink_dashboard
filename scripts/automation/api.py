@@ -30,7 +30,9 @@ from scripts.automation.mv_comments import (
     list_mv_equipment_comments,
 )
 from scripts.automation.layout_energization import (
+    EnergizationTarget,
     LayoutEnergizationConflict,
+    eligible_layout_cable_ids,
     layout_energization_equipment_id,
     read_layout_energizations,
     save_layout_energization,
@@ -122,10 +124,17 @@ class MvEquipmentCommentRequest(BaseModel):
 class LayoutEnergizationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    equipment_id: str = Field(min_length=1, max_length=300)
     energized: StrictBool
     expected_revision: int = Field(ge=0, strict=True)
     confirmed: StrictBool = False
+
+
+class LayoutEquipmentEnergizationRequest(LayoutEnergizationRequest):
+    equipment_id: str = Field(min_length=1, max_length=300)
+
+
+class LayoutCableEnergizationRequest(LayoutEnergizationRequest):
+    cable_id: str = Field(min_length=1, max_length=300)
 
 
 class NetaReportReviewRequest(BaseModel):
@@ -587,25 +596,32 @@ def create_app(
         return {"records": [record.to_dict() for record in records.values()]}
 
     @app.put("/api/automation/layout-energizations")
-    def update_layout_energization(request: LayoutEnergizationRequest,
+    def update_layout_energization(request: LayoutEquipmentEnergizationRequest | LayoutCableEnergizationRequest,
                                     user_id: str = Depends(require_layout_operator)) -> dict[str, Any]:
+        cable = isinstance(request, LayoutCableEnergizationRequest)
+        subject = "cable" if cable else "equipment"
+        target: EnergizationTarget = ("cable_id", request.cable_id) if cable else ("equipment_id", request.equipment_id)
         if request.energized and not request.confirmed:
-            raise HTTPException(422, "Confirm that the selected equipment is energized.")
+            raise HTTPException(422, f"Confirm that the selected {subject} is energized.")
         path = resolved_config.dashboard_root / "frontend" / "public" / "data" / "layout_plan.json"
         try:
             manifest = json.loads(path.read_text(encoding="utf-8"))
-            placements = [*manifest["fixed_equipment"],
-                          *(row for floor in manifest["floors"] for row in floor["equipment"])]
-            matching = [row for row in placements if layout_energization_equipment_id(row) == request.equipment_id]
+            if cable:
+                if target[1] not in eligible_layout_cable_ids(manifest.get("cables", [])):
+                    raise HTTPException(422, "Select a unique cable with two resolved endpoints.")
+            else:
+                placements = [*manifest["fixed_equipment"],
+                              *(row for floor in manifest["floors"] for row in floor["equipment"])]
+                matching = [row for row in placements if layout_energization_equipment_id(row) == target[1]]
+                if not matching:
+                    raise HTTPException(422, "Select a placed device with a unique SystemElements match.")
+                if request.energized and any(row.get("energized_completed_at") for row in matching):
+                    raise HTTPException(409, "SystemElements Excel already records this equipment as energized.")
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            raise HTTPException(503, "Unable to verify the Layout equipment. Run ETL and try again.") from exc
-        if not matching:
-            raise HTTPException(422, "Select a placed device with a unique SystemElements match.")
-        if request.energized and any(row.get("energized_completed_at") for row in matching):
-            raise HTTPException(409, "SystemElements Excel already records this equipment as energized.")
+            raise HTTPException(503, f"Unable to verify the Layout {subject}. Run ETL and try again.") from exc
         try:
             return save_layout_energization(
-                resolved_config.runtime_root, request.equipment_id, request.energized,
+                resolved_config.runtime_root, target, request.energized,
                 request.expected_revision, user_id,
             ).to_dict()
         except LayoutEnergizationConflict as exc:

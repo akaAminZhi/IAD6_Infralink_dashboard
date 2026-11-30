@@ -216,8 +216,8 @@ def build_layout_plan(
         "floors": floors,
         "fixed_equipment": fixed_equipment,
         "fixed_regions": shared_regions,
-        "manual_energizations": [record.to_dict() for equipment_id, record in manual_energizations.items()
-                                 if record.energized and equipment_id in matched_ids],
+        "manual_energizations": [record.to_dict() for (field, target_id), record in manual_energizations.items()
+                                 if field == "equipment_id" and record.energized and target_id in matched_ids],
         "diagnostics": diagnostics,
         "cables": cables,
         "cable_diagnostics": cable_diagnostics,

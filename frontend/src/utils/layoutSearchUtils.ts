@@ -28,6 +28,7 @@ export function buildLayoutSearchEntries(
   const entries: LayoutSearchEntry[] = [];
   const represented = new Set<string>();
   const seenPlacements = new Set<string>();
+  const seenCableIds = new Set<string>();
   const placements = manifest.floors.map((floor) => {
     const records = visibleLayoutEquipment(manifest, floor.floor_id);
     const cableIds = new Set(placedLayoutCables(manifest.cables ?? [], records).map(({ cable }) => cable.cable_id));
@@ -47,6 +48,8 @@ export function buildLayoutSearchEntries(
     }
   }
   for (const record of manifest.cables ?? []) {
+    if (seenCableIds.has(record.cable_id)) continue;
+    seenCableIds.add(record.cable_id);
     const available = placements.filter(({ cableIds }) => cableIds.has(record.cable_id));
     const placement = available.find(({ floor }) => floor.floor_id === currentFloorId) ?? available[0];
     const key = equipmentKey(record.cable_id);

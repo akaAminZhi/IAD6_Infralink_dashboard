@@ -7,7 +7,7 @@ import { InfralinkEquipmentLinksProvider } from "../contexts/InfralinkEquipmentL
 import { CxalloyEquipmentLinksProvider } from "../contexts/CxalloyEquipmentLinksContext";
 import { DashboardResourcesProvider } from "../contexts/DashboardResourcesContext";
 import { useOperationsIdentity } from "../components/dataOperations/OperationsAuth";
-import type { LayoutCableRecord, LayoutEquipmentRecord, LayoutManualEnergization, LayoutPlanManifest } from "../types/data";
+import type { LayoutCableRecord, LayoutEquipmentRecord, LayoutManualCableEnergization, LayoutManualEnergization, LayoutPlanManifest } from "../types/data";
 import { LAYOUT_VIEW_KEY } from "../utils/layoutIsometricUtils";
 import * as isometricUtils from "../utils/layoutIsometricUtils";
 import { fetchJson } from "../utils/dataLoaders";
@@ -118,6 +118,8 @@ describe("shared Layout energization", () => {
 });
 
 describe("2.5D Layout connections", () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it("shows each equipment and cable's own System Elements editor", async () => {
     const manifest = isometricDataset();
     manifest.floors[0].equipment[0].updated_by = "Equipment Editor";
@@ -531,6 +533,167 @@ describe("2.5D Layout connections", () => {
     fetchMock.mockResolvedValue(manifest);
     return manifest;
   }
+
+  it.each([false, true])("filters the map to energized cables and restores the other routes when toggled off (%s)", async (hasEnergizedCable) => {
+    const manifest = isometricDataset();
+    if (hasEnergizedCable) manifest.floors[1].equipment[0].energized_completed_at = "2026-10-14T09:00:00";
+    const user = userEvent.setup();
+    render(<LayoutPlanPage />);
+
+    const filter = await screen.findByRole("button", { name: "Energized cable" });
+    expect(filter).toHaveTextContent(hasEnergizedCable ? "1" : "0");
+    await user.click(filter);
+    expect(filter).toHaveAttribute("aria-pressed", "true");
+    expect(Boolean(screen.queryByRole("button", { name: /^FDR-IAD06-EQ-1-IAD06-EQ-2:/ }))).toBe(hasEnergizedCable);
+    expect(screen.queryByRole("button", { name: /^FDR-IAD06-EQ-1-IAD06-EQ-FIX:/ })).not.toBeInTheDocument();
+    await user.click(filter);
+    expect(screen.getByRole("button", { name: /^FDR-IAD06-EQ-1-IAD06-EQ-FIX:/ })).toBeInTheDocument();
+  });
+
+  it("confirms a single route with one energized endpoint and preserves the last save across failures and reloads", async () => {
+    const manifest = isometricDataset();
+    const cableId = manifest.cables![0].cable_id;
+    const record: LayoutManualCableEnergization = {
+      cable_id: cableId, energized: true, revision: 1,
+      updated_at: "2026-11-24T19:00:00Z", updated_by: "local_operator",
+    };
+    const revoked = { ...record, energized: false, revision: 2 };
+    vi.mocked(useOperationsIdentity).mockReturnValue("local_operator");
+    const live = vi.spyOn(automationApi, "getLayoutEnergizations").mockResolvedValueOnce({ records: [] })
+      .mockResolvedValueOnce({ records: [record] }).mockResolvedValueOnce({ records: [revoked] });
+    const save = vi.spyOn(automationApi, "saveLayoutCableEnergization").mockResolvedValueOnce(record)
+      .mockRejectedValueOnce(new Error("Unable to save local records."))
+      .mockRejectedValueOnce(new automationApi.AutomationApiError("This record has changed.", 409));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    const user = userEvent.setup();
+    const route = () => screen.getByRole("button", { name: new RegExp(`^${cableId}:`) });
+    const details = () => within(screen.getByLabelText("Cable details"));
+    const { unmount } = render(<LayoutPlanPage />);
+
+    await user.click(await screen.findByRole("button", { name: `${cableId}: Testing Not Confirmed` }));
+    const mark = details().getByRole("button", { name: "Confirm cable energized" });
+    await waitFor(() => expect(mark).toBeEnabled());
+    await user.click(mark);
+    expect(save).not.toHaveBeenCalled();
+    expect(confirm).toHaveBeenCalledWith(`Confirm that cable ${cableId} from EQ-1 to EQ-FIX is energized.`);
+    await user.click(mark);
+    expect(save).toHaveBeenCalledWith(cableId, true, 0);
+    expect(await details().findByText("From manual cable energization")).toBeInTheDocument();
+    expect(route().querySelector("[data-cable-state]")).toHaveAttribute("stroke", "#b91c1c");
+    expect(screen.getByRole("button", { name: "EQ-FIX: Not Energized" })).toBeInTheDocument();
+    const filter = screen.getByRole("button", { name: "Energized cable" });
+    await user.click(filter);
+    expect(route()).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^FDR-IAD06-EQ-1-IAD06-EQ-2:/ })).not.toBeInTheDocument();
+
+    unmount();
+    render(<LayoutPlanPage />);
+    await user.click(await screen.findByRole("button", { name: "EQ-FIX: Not Energized" }));
+    await user.click(within(screen.getByLabelText("Connected cable list")).getByRole("button", { name: new RegExp(cableId) }));
+    expect(details().getByText("From manual cable energization")).toBeInTheDocument();
+    const revoke = details().getByRole("button", { name: "Revoke manual record" });
+    await user.click(revoke);
+    expect(save).toHaveBeenLastCalledWith(cableId, false, 1);
+    expect(await details().findByRole("alert")).toHaveTextContent("Unable to save local records.");
+    expect(route().querySelector("[data-cable-state]")).toHaveAttribute("stroke", "#b91c1c");
+    await user.click(revoke);
+    expect(await details().findByRole("alert")).toHaveTextContent("This record has changed.");
+    expect(live).toHaveBeenCalledTimes(3);
+    expect(await details().findByRole("button", { name: "Confirm cable energized" })).toBeEnabled();
+    expect(route().querySelector("[data-cable-state]")).toHaveAttribute("stroke-dasharray", "5 4");
+  });
+
+  it("gives remote viewers cable details without accessing the local records API", async () => {
+    const manifest = isometricDataset();
+    const cableId = manifest.cables![0].cable_id;
+    vi.mocked(useOperationsIdentity).mockReturnValue("remote_operator");
+    const live = vi.spyOn(automationApi, "getLayoutEnergizations");
+    const user = userEvent.setup();
+    render(<LayoutPlanPage />);
+
+    await user.click(await screen.findByRole("button", { name: `${cableId}: Testing Not Confirmed` }));
+    const details = within(screen.getByLabelText("Cable details"));
+    expect(details.queryByRole("button", { name: /manual record|confirm cable/i })).not.toBeInTheDocument();
+    expect(live).not.toHaveBeenCalled();
+  });
+
+  it.each(["duplicate ID", "ambiguous status", "unresolved status", "blank endpoint"])(
+    "shows diagnostics and disallows manual cable edits for a %s", async (problem) => {
+      const manifest = isometricDataset();
+      localStorage.setItem(LAYOUT_VIEW_KEY, "plan");
+      const target = manifest.cables![0];
+      switch (problem) {
+        case "duplicate ID": manifest.cables!.push({ ...target }); break;
+        case "ambiguous status": target.connection_status = "ambiguous_cable_id"; break;
+        case "unresolved status": target.connection_status = "endpoint_equipment_not_found"; break;
+        case "blank endpoint": target.target_equipment_key = ""; break;
+      }
+      vi.mocked(useOperationsIdentity).mockReturnValue("local_operator");
+      vi.spyOn(automationApi, "getLayoutEnergizations").mockResolvedValue({ records: [] });
+      const user = userEvent.setup();
+      render(<LayoutPlanPage />);
+
+      const search = await screen.findByLabelText("Find equipment");
+      await user.type(search, target.cable_id);
+      await user.keyboard("{Enter}");
+      const details = within(screen.getByLabelText("Cable details"));
+      expect(details.getByText(target.cable_id)).toBeInTheDocument();
+      expect(details.queryByRole("button", { name: "Confirm cable energized" })).not.toBeInTheDocument();
+      if (problem === "duplicate ID") expect(details.getByText("Ambiguous cable ID.")).toBeInTheDocument();
+      else expect(details.getByText(/Connection is not drawn/)).toBeInTheDocument();
+    },
+  );
+
+  it.each([false, true])("revokes a cable found by ID and recalculates its style when both endpoints qualify (%s)", async (bothEndsEnergized) => {
+    const manifest = isometricDataset();
+    const cableId = manifest.cables![0].cable_id;
+    if (bothEndsEnergized) manifest.fixed_equipment[0].energized_completed_at = "2026-10-14T09:00:00";
+    const record = {
+      cable_id: cableId, energized: true, revision: 1,
+      updated_at: "2026-11-24T19:00:00Z", updated_by: "local_operator",
+    };
+    vi.mocked(useOperationsIdentity).mockReturnValue("local_operator");
+    vi.spyOn(automationApi, "getLayoutEnergizations").mockResolvedValue({ records: [record] });
+    const save = vi.spyOn(automationApi, "saveLayoutCableEnergization")
+      .mockResolvedValue({ ...record, energized: false, revision: 2 });
+    const user = userEvent.setup();
+    render(<LayoutPlanPage />);
+
+    const search = await screen.findByLabelText("Find equipment");
+    await user.type(search, cableId);
+    await user.keyboard("{Enter}");
+    const details = within(screen.getByLabelText("Cable details"));
+    await user.click(details.getByRole("button", { name: "Revoke manual record" }));
+    expect(save).toHaveBeenCalledWith(cableId, false, 1);
+    expect(details.queryByText("From manual cable energization")).not.toBeInTheDocument();
+    expect(Boolean(details.queryByText("From both endpoint statuses"))).toBe(bothEndsEnergized);
+    const route = screen.getByRole("button", { name: new RegExp(`^${cableId}:`) });
+    expect(route.getAttribute("aria-label")?.includes("Energized cable")).toBe(bothEndsEnergized);
+  });
+
+  it("lets a local operator confirm a cross-floor cable found in the 2D search", async () => {
+    const manifest = isometricDataset();
+    const cableId = manifest.cables![1].cable_id;
+    localStorage.setItem(LAYOUT_VIEW_KEY, "plan");
+    vi.mocked(useOperationsIdentity).mockReturnValue("local_operator");
+    vi.spyOn(automationApi, "getLayoutEnergizations").mockResolvedValue({ records: [] });
+    const save = vi.spyOn(automationApi, "saveLayoutCableEnergization").mockResolvedValue({
+      cable_id: cableId, energized: true, revision: 1,
+      updated_at: "2026-11-24T19:00:00Z", updated_by: "local_operator",
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+    render(<LayoutPlanPage />);
+
+    const search = await screen.findByLabelText("Find equipment");
+    await user.type(search, cableId);
+    await user.keyboard("{Enter}");
+    const details = within(screen.getByLabelText("Cable details"));
+    expect(details.getByRole("button", { name: "Zoom to connection" })).toBeDisabled();
+    await user.click(details.getByRole("button", { name: "Confirm cable energized" }));
+    expect(save).toHaveBeenCalledWith(cableId, true, 0);
+    expect(await details.findByText("From manual cable energization")).toBeInTheDocument();
+  });
 
   it("shows energized and planned endpoints on the cable while retaining its failed test evidence", async () => {
     const manifest = isometricDataset();

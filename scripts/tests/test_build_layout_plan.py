@@ -147,6 +147,66 @@ def test_local_energization_is_published_by_etl_and_revocable_after_excel_confir
     assert local.get(url).json() == {"records": [revoked.json()]}
 
 
+def test_cable_energization_requires_a_unique_resolved_id_and_retains_the_revoked_revision(tmp_path, monkeypatch):
+    config_path, equipment_path = inputs(tmp_path)
+    equipment = json.loads(equipment_path.read_text())
+    cable = "FDR-IAD06-EQ-1-IAD06-EQ-FIX"
+    ambiguous = cable + "-1"
+    unresolved = "FDR-IAD06-EQ-1-IAD06-EQ-MISSING"
+    equipment["records"].extend(
+        {"equipment_id": cable_id, "equipment_type": "Feeder Cable - LV"}
+        for cable_id in (cable, ambiguous, ambiguous, unresolved)
+    )
+    equipment_path.write_text(json.dumps(equipment))
+    config = AutomationConfig.discover(dashboard_root=tmp_path)
+    output = tmp_path / "frontend/public/data/layout_plan.json"
+
+    def rebuild():
+        return build_layout_plan(config_path, tmp_path, equipment_path, output, runtime_root=config.runtime_root)
+
+    manifest = rebuild()
+    assert manifest["manual_energizations"] == []
+    monkeypatch.setenv("AUTOMATION_LOCAL_AUTH_BYPASS", "true")
+    app = create_app(config)
+    local = TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 12345))
+    remote = TestClient(app)
+    url = "/api/automation/layout-energizations"
+    mark = {"cable_id": cable, "energized": True, "expected_revision": 0, "confirmed": True}
+
+    assert remote.put(url, json=mark).status_code == 401
+    app.dependency_overrides[require_operator] = lambda: "user_test_operator"
+    assert remote.put(url, json=mark).status_code == 403
+    app.dependency_overrides.clear()
+    assert local.put(url, json={**mark, "confirmed": False}).status_code == 422
+    assert local.put(url, json={**mark, "equipment_id": "IAD06-EQ-FIX"}).status_code == 422
+    for cable_id in (ambiguous, unresolved, "IAD06-EQ-FIX"):
+        assert local.put(url, json={**mark, "cable_id": cable_id}).status_code == 422
+
+    target = next(row for row in manifest["cables"] if row["cable_id"] == cable)
+    for invalid_cables in ([target, target], [{**target, "target_equipment_key": ""}]):
+        output.write_text(json.dumps({**manifest, "cables": invalid_cables}), encoding="utf-8")
+        assert local.put(url, json=mark).status_code == 422
+    output.write_text(json.dumps(manifest), encoding="utf-8")
+
+    saved = local.put(url, json=mark)
+    assert saved.status_code == 200
+    assert saved.json()["cable_id"] == cable
+    assert saved.json()["revision"] == 1
+    assert local.get(url).json()["records"] == [saved.json()]
+    device = local.put(url, json={
+        "equipment_id": "IAD06-EQ-FIX", "energized": True, "expected_revision": 0, "confirmed": True,
+    })
+    assert device.status_code == 200
+    assert rebuild()["manual_energizations"] == [device.json()]
+
+    revoked = local.put(url, json={**mark, "energized": False, "expected_revision": 1})
+    assert revoked.status_code == 200
+    assert revoked.json()["energized"] is False
+    assert revoked.json()["revision"] == 2
+    assert local.put(url, json=mark).status_code == 409
+    assert local.get(url).json()["records"] == [revoked.json(), device.json()]
+
+
 def test_publishes_cable_endpoints_types_and_latest_daily_evidence(tmp_path):
     config, equipment = inputs(tmp_path)
     records = json.loads(equipment.read_text())
