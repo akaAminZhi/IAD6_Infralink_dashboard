@@ -1,5 +1,5 @@
 import type { Equipment, LayoutCableRecord, LayoutEquipmentRecord, LayoutPlanManifest } from "../types/data";
-import { visibleLayoutEquipment } from "./layoutPlanUtils";
+import { layoutEquipmentAcrossFloors, visibleLayoutEquipment } from "./layoutPlanUtils";
 import { placedLayoutCables } from "./layoutIsometricUtils";
 import { ALL_LAYOUT_FLOORS } from "./layoutSceneUtils";
 import { equipmentSearchPriority, matchesSearchQuery } from "./searchUtils";
@@ -33,7 +33,7 @@ export function buildLayoutSearchEntries(
     const cableIds = new Set(placedLayoutCables(manifest.cables ?? [], records).map(({ cable }) => cable.cable_id));
     return { floor, records, cableIds };
   });
-  const allRows = placements.flatMap(({ records }, i) => records.filter((record) => !record.fixed || i === 0));
+  const allRows = layoutEquipmentAcrossFloors(placements.map(({ records }) => records));
   const combinedCableIds = new Set(placedLayoutCables(manifest.cables ?? [], allRows).map(({ cable }) => cable.cable_id));
   for (const { floor, records } of placements) {
     for (const record of records) {

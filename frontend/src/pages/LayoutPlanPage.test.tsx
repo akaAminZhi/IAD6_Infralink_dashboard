@@ -415,6 +415,21 @@ describe("2.5D Layout connections", () => {
     expect(screen.getByLabelText("Cable energization")).toHaveTextContent("EQ-2: Not Energized");
   });
 
+  it.each([true, false])("keeps the 2D cable diagnostic for repeated placements of the same asset (%s)", async (sameAsset) => {
+    const manifest = isometricDataset();
+    localStorage.setItem(LAYOUT_VIEW_KEY, "plan");
+    manifest.floors[1].equipment.push(device("EQ-2", { annotation_id: "second-placement", source_floor_id: "second",
+      matched_equipment_id: sameAsset ? "IAD06-EQ-2" : "IAD06-DIFFERENT" }));
+    const user = userEvent.setup();
+    render(<LayoutPlanPage />);
+    const search = await screen.findByLabelText("Find equipment");
+    await user.type(search, "FDR-IAD06-EQ-1-IAD06-EQ-2");
+    await user.keyboard("{Enter}");
+    expect(screen.getByLabelText("Cable details")).toHaveTextContent("Connection is not drawn");
+    if (sameAsset) expect(screen.getByLabelText("Cable energization")).toHaveTextContent("EQ-2: Not Energized");
+    else expect(screen.queryByLabelText("Cable energization")).not.toBeInTheDocument();
+  });
+
   it("loads all Excel IDs only on search, shows unplaced details and clears them with Global view", async () => {
     localStorage.removeItem(LAYOUT_VIEW_KEY);
     const user = userEvent.setup();

@@ -35,7 +35,7 @@ import {
 } from "../utils/layoutIsometricUtils";
 import {
   baselineLayoutStatus, equipmentInLayoutSelection, interpolateLayoutTransform, insetEquipmentRect, layoutBounds,
-  layoutCableIsEnergized, layoutCanvasPoint, layoutEquipmentStatus, layoutManualEnergization, layoutRoomLabels,
+  layoutCableEndpoint, layoutCableIsEnergized, layoutCanvasPoint, layoutEquipmentAcrossFloors, layoutEquipmentStatus, layoutManualEnergization, layoutRoomLabels,
   layoutSelectionRect, layoutViewportTransform, planLayoutSelection, rebaseLayoutTransform, type LayoutTransform,
   ENERGIZED_LAYOUT_CABLE_LABEL, LAYOUT_OVERRIDES_KEY, LAYOUT_STATUS_COLORS, LAYOUT_STATUS_LABELS, readLayoutOverrides,
   visibleLayoutEquipment, visibleLayoutRegions, zoomLayoutViewport, type LayoutStatus,
@@ -275,10 +275,10 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
   const selectedCableEndpoints = useMemo(() => {
     if (selectedConnection) return selectedConnection;
     if (!manifest || selectedCable?.connection_status !== "resolved") return;
-    if (combinedScene) return combinedScene.connections.find(({ cable }) => cable === selectedCable);
-    const allRows = manifest.floors.flatMap((floor, index) =>
-      visibleLayoutEquipment(manifest, floor.floor_id).filter((row) => index === 0 || !row.fixed));
-    return placedLayoutCables([selectedCable], allRows)[0];
+    const allRows = combinedScene?.rows ?? layoutEquipmentAcrossFloors(manifest.floors.map((floor) => visibleLayoutEquipment(manifest, floor.floor_id)));
+    const source = layoutCableEndpoint(allRows, selectedCable.source_equipment_key);
+    const target = layoutCableEndpoint(allRows, selectedCable.target_equipment_key);
+    if (source && target) return { source, target };
   }, [selectedConnection, selectedCable, combinedScene, manifest]);
   const selectedCableReports = useMemo(() => selectedCable
     ? getLayoutCableReportNames(selectedCable, netaReportManifest) : [], [selectedCable, netaReportManifest]);
@@ -398,7 +398,7 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
   const inspected = rows.find((row) => row.annotation_id === inspection?.annotationId);
   const query = search.trim().toUpperCase().replace(/^IAD06-/, "");
   const statusOf = (row: LayoutEquipmentRecord) => layoutEquipmentStatus(row, overrides, energizations.records);
-  const cableEndpointStatuses = ({ source, target }: PlacedLayoutCable) => [statusOf(source), statusOf(target)] as const;
+  const cableEndpointStatuses = ({ source, target }: Pick<PlacedLayoutCable, "source" | "target">) => [statusOf(source), statusOf(target)] as const;
   const selectedCableStatuses = selectedCableEndpoints && cableEndpointStatuses(selectedCableEndpoints);
   const selectedManual = selected && layoutManualEnergization(selected, energizations.records);
   const selectedExcel = selected && baselineLayoutStatus(selected) === "energized";

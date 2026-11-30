@@ -70,6 +70,21 @@ export function visibleLayoutEquipment(manifest: LayoutPlanManifest, floorId: st
   ].filter((record) => !/cable|termination/i.test(record.equipment_type ?? ""));
 }
 
+/** Keep the shared placements once when combining floor inventories. */
+export function layoutEquipmentAcrossFloors(floorRows: LayoutEquipmentRecord[][]): LayoutEquipmentRecord[] {
+  return floorRows.flatMap((rows, index) => rows.filter((row) => index === 0 || !row.fixed));
+}
+
+/** Repeated drawings of the same matched asset provide the same status evidence. */
+export function layoutCableEndpoint(rows: LayoutEquipmentRecord[], key: string | null): LayoutEquipmentRecord | undefined {
+  const placements = rows.filter((row) => row.equipment_key === key);
+  const [first] = placements;
+  if (placements.length <= 1) return first;
+  const baseline = baselineLayoutStatus(first);
+  if (first.matched_equipment_id && placements.every((row) => row.match_status === "matched" &&
+    row.matched_equipment_id === first.matched_equipment_id && baselineLayoutStatus(row) === baseline)) return first;
+}
+
 export function visibleLayoutRegions(manifest: LayoutPlanManifest, floorId: string): LayoutRegionRecord[] {
   const signature = (region: LayoutRegionRecord) => `${region.kind}:${region.label.toUpperCase()}:${JSON.stringify(region.rect)}`;
   const sources = new Map<string, string>();
