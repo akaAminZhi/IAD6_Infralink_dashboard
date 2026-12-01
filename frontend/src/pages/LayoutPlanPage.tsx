@@ -1,5 +1,5 @@
 import { DailyTestHistory } from "../components/common/DailyTestHistory";
-import { Box, Cable, CircleAlert, EyeOff, Hand, Maximize, MousePointer2, RotateCcw, Search, X, Zap, ZoomIn, ZoomOut } from "lucide-react";
+import { Box, Cable, ChevronDown, CircleAlert, EyeOff, Hand, Maximize, MousePointer2, RotateCcw, Search, X, Zap, ZoomIn, ZoomOut } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import { wheelZoomFactor } from "../utils/wheelZoom";
@@ -164,6 +164,7 @@ function LegendToggle({ pressed, accent, count, tone, disabled, controls, title,
 }
 
 export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?: number; equipment?: Equipment[] }) {
+  const [controlsExpanded, setControlsExpanded] = useState(false);
   const [isometric, setIsometric] = useState(() => {
     try { return localStorage.getItem(LAYOUT_VIEW_KEY) !== "plan"; } catch { return true; }
   });
@@ -876,15 +877,27 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
     <Button variant="outline" disabled={!connectionIds.has(selectedCable.cable_id)} onClick={() => focusCable(selectedCable.cable_id)}>Zoom to connection</Button>
   </div> : null;
 
-  return <div className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="text-2xl font-semibold">Layout</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{rows.length} rectangles · {new Set(rows.map((row) => row.equipment_key)).size} equipment IDs · {rows.filter((row) => row.fixed).length} fixed across floors · {rows.filter((row) => row.match_status !== "matched").length} unmatched / ambiguous</p></div>
-      <Button variant="outline" onClick={() => saveOverrides({})} disabled={!Object.keys(overrides).length}>
-        <RotateCcw className="mr-2 h-4 w-4" />Reset local statuses
-      </Button>
-    </div>
-    <div className="relative z-20 space-y-3 rounded-lg border bg-card p-4">
+  const hasInspectorDetails = Boolean(selected || selectedCable || unplacedEquipment);
+
+  return <div className="space-y-3">
+    <div className="relative z-20">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 className="text-xl font-semibold">Layout</h2>
+          <p className="text-xs text-muted-foreground">{rows.length} rectangles · {new Set(rows.map((row) => row.equipment_key)).size} equipment IDs · {rows.filter((row) => row.fixed).length} fixed across floors · {rows.filter((row) => row.match_status !== "matched").length} unmatched / ambiguous</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" className="h-8 px-2.5 text-xs" aria-expanded={controlsExpanded} aria-controls="layout-controls"
+            onClick={() => setControlsExpanded((expanded) => !expanded)}>
+            <ChevronDown className={`mr-1.5 h-4 w-4 ${controlsExpanded ? "rotate-180" : ""}`} aria-hidden="true" />
+            Layout controls
+          </Button>
+          <Button variant="outline" className="h-8 px-2.5 text-xs" onClick={() => saveOverrides({})} disabled={!Object.keys(overrides).length}>
+            <RotateCcw className="mr-1.5 h-4 w-4" />Reset local statuses
+          </Button>
+        </div>
+      </div>
+    <div id="layout-controls" hidden={!controlsExpanded} className="mt-2 space-y-3 rounded-lg border bg-card p-4">
     <div className="flex flex-wrap items-center gap-3">
       <div className="flex gap-1 rounded-md border p-1" role="group" aria-label="Layout view">
         <Button variant={!isometric ? "secondary" : "ghost"} aria-pressed={!isometric} onClick={() => switchView(false)}>2D plan</Button>
@@ -967,8 +980,9 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
     </div>
     </div>
     </div>
+    </div>
     {storageError ? <p role="alert" className="text-sm text-amber-700">Browser storage is unavailable. Changes apply for this visit only.</p> : null}
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+    <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_280px]">
       <div ref={mapRef} className="relative h-[68vh] min-h-[400px] overflow-hidden rounded-lg border bg-white" aria-label="Layout map">
         <div ref={panLayerRef} data-layout-pan="true"
           // 2.5D keeps this layer composited: promoting it per gesture would re-raster the whole SVG each time.
@@ -1082,8 +1096,11 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
           <p className="mt-1 text-xs text-muted-foreground">{equipmentFloorLabel(inspected)} · Select for details</p>
         </div> : null}
       </div>
-      <div className="relative h-[68vh] min-h-[400px]">
-      <aside className="h-full space-y-4 overflow-y-auto overscroll-contain rounded-lg border bg-card p-4 [scrollbar-gutter:stable]">
+      <div className={`relative min-w-0 self-start ${hasInspectorDetails ? "h-[68vh] min-h-[400px]" : ""}`}>
+      <aside className={`rounded-lg border bg-card ${hasInspectorDetails
+        ? "h-full space-y-4 overflow-y-auto overscroll-contain p-4 [scrollbar-gutter:stable]"
+        : "space-y-2 p-3"}`}>
+        {!hasInspectorDetails ? <p className="text-sm text-muted-foreground">Select equipment or a cable to view details.</p> : null}
         {!selectionMode && selectedRows.length ? <section className="space-y-2 border-b pb-3" aria-label="Selected equipment">
           <h3 className="text-sm font-semibold">Selected equipment ({selectedRows.length})</h3>
           <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto">
@@ -1165,7 +1182,7 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
               disabled={energizationEditDisabled}
               onClick={() => void energizations.save(selectedMatchedId, false)}>Revoke manual record</Button> : null}
           </div>
-        </div> : !selectedCable && !unplacedEquipment ? <p className="text-sm text-muted-foreground">Select equipment or confirm a search suggestion to view its details.</p> : null}
+        </div> : null}
         {isometric && selected ? <section className="space-y-2 border-t pt-3" aria-label="Connected cables">
           <h3 className="text-sm font-semibold">Connected cables ({selectedConnections.length})</h3>
           <div className="grid grid-cols-3 gap-2 text-center" aria-label="Connected cable test counts">

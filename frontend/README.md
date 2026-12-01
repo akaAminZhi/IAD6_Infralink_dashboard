@@ -261,10 +261,14 @@ even when display extents overlap. First Floor's outdoor feeders retain their
 existing geometry. Each floor's planned connections are cached for fit bounds
 and single-floor views.
 
+**Layout controls** is collapsed when you open Layout. Expand it to access the
+view and floor selectors, zoom, selection tools, and status legends.
+The sidebar keeps diagnostics available and fits its contents while idle.
+
 Click equipment to add or remove it from the selection in either view; no modifier
 key is needed. Search confirmations add placed equipment to the current selection
 within the displayed floor scope. The selection count and **Clear selection** are
-always available. Selected equipment also appears as removable chips in the sidebar,
+in **Layout controls**. Selected equipment also appears as removable chips in the sidebar,
 so a device can be deselected even when an overhead route covers it. In 2.5D,
 only selected devices, their directly connected neighbors
 and incident cables stay highlighted; connections do not expand through neighbors.

@@ -72,10 +72,15 @@ def run_case(browser: Browser, factor: int, mode: str, dpr: int = 1, zoom_clicks
     page.goto(url, wait_until="domcontentloaded")
     page.locator('[data-layout-layer="equipment"] [data-annotation-id]').first.wait_for(timeout=90000)
     page.wait_for_timeout(500)
-    for _ in range(zoom_clicks):
-        page.get_by_role("button", name="Zoom in").click()
-    if hide_cables:
-        page.get_by_role("button", name="Hide all cables").click()
+    hide_connections = hide_cables and mode == "isometric"
+    if zoom_clicks or hide_connections:
+        controls = page.get_by_role("button", name="Layout controls")
+        controls.click()
+        for _ in range(zoom_clicks):
+            page.get_by_role("button", name="Zoom in").click()
+        if hide_connections:
+            page.get_by_role("button", name="Cable connections").click()
+        controls.click()
     if zoom_clicks:
         page.wait_for_timeout(300)
     if screenshot:

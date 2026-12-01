@@ -19,6 +19,10 @@ vi.mock("../utils/dataLoaders", () => ({ fetchJson: vi.fn() }));
 vi.mock("../components/dataOperations/OperationsAuth", () => ({ useOperationsIdentity: vi.fn() }));
 const fetchMock = vi.mocked(fetchJson);
 
+async function expandLayoutControls() {
+  fireEvent.click(await screen.findByRole("button", { name: "Layout controls" }));
+}
+
 function device(label: string, values: Partial<LayoutEquipmentRecord> = {}): LayoutEquipmentRecord {
   return {
     annotation_id: label, equipment_key: label, label,
@@ -120,6 +124,28 @@ describe("shared Layout energization", () => {
 describe("2.5D Layout connections", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it("starts with Layout controls collapsed and preserves cable visibility when toggled", async () => {
+    isometricDataset();
+    const user = userEvent.setup();
+    render(<LayoutPlanPage />);
+    const toggle = await screen.findByRole("button", { name: "Layout controls" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("combobox", { name: "Floor" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Map tool" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Cable connections/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "All floors equipment layout" })).toBeVisible();
+    toggle.focus();
+    await user.keyboard("{Enter}");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("combobox", { name: "Floor" })).toHaveValue("all-floors");
+    await user.click(screen.getByRole("button", { name: /^Cable connections/ }));
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: /^Cable connections/ })).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(screen.getByRole("button", { name: /^Cable connections/ })).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("shows each equipment and cable's own System Elements editor", async () => {
     const manifest = isometricDataset();
     manifest.floors[0].equipment[0].updated_by = "Equipment Editor";
@@ -137,6 +163,7 @@ describe("2.5D Layout connections", () => {
     manifest.cables![0].equipment_type = "Feeder Cable - MV";
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     await screen.findByRole("button", { name: "EQ-1: Energized" });
     const duct = container.querySelector('[data-cable-route="underground"]')!;
     expect(duct.closest('[data-layout-layer="underground-cables"]')).toBeInTheDocument();
@@ -154,6 +181,7 @@ describe("2.5D Layout connections", () => {
     localStorage.setItem(LAYOUT_VIEW_KEY, view);
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const first = await screen.findByRole("button", { name: "EQ-1: Energized" });
     const fixed = screen.getByRole("button", { name: "EQ-FIX: Not Energized" });
     const map = screen.getByRole("img", { name: /^(First Floor|All floors) equipment layout$/ });
@@ -197,6 +225,7 @@ describe("2.5D Layout connections", () => {
     );
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const first = await screen.findByRole("button", { name: "EQ-1: Energized" });
     const row = (key: string) => container.querySelector(`[data-equipment-key="${key}"]`)!;
     const route = (id: string) => container.querySelector(`[data-cable-id="${id}"]`)!;
@@ -236,6 +265,7 @@ describe("2.5D Layout connections", () => {
     isometricDataset();
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const first = await screen.findByRole("button", { name: "EQ-1: Energized" });
     const unknown = screen.getByRole("button", { name: "EQ-UNKNOWN: Unknown" });
     fireEvent.keyDown(first, { key: "Enter" });
@@ -262,6 +292,7 @@ describe("2.5D Layout connections", () => {
     isometricDataset();
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     await user.click(await screen.findByRole("button", { name: "EQ-1: Energized" }));
     await user.type(screen.getByLabelText("Find equipment"), "EQ-UNKNOWN");
     await user.click(screen.getByRole("option", { name: /^EQ-UNKNOWN/ }));
@@ -278,6 +309,7 @@ describe("2.5D Layout connections", () => {
     isometricDataset();
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const map = await screen.findByRole("img", { name: "All floors equipment layout" });
     vi.spyOn(map, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 400 } as DOMRect);
     await user.click(screen.getByRole("button", { name: "Box select" }));
@@ -324,6 +356,7 @@ describe("2.5D Layout connections", () => {
     manifest.cables!.push(cable({ cable_id: id, source_equipment_key: "EQ-FIX", target_equipment_key: "EQ-2" }));
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     await screen.findByRole("img", { name: "All floors equipment layout" });
     const feeder = () => container.querySelector(`[data-cable-id="${id}"]`)!;
     expect(feeder()).toHaveAttribute("data-cable-route", "arc");
@@ -342,6 +375,7 @@ describe("2.5D Layout connections", () => {
     isometricDataset();
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const floor = await screen.findByLabelText("Floor");
     expect(floor).toHaveValue("all-floors");
     expect(container.querySelectorAll("[data-layout-floor]")).toHaveLength(3);
@@ -370,6 +404,7 @@ describe("2.5D Layout connections", () => {
     const manifest = isometricDataset();
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const search = await screen.findByLabelText("Find equipment");
     await user.type(search, "EQ-2");
     await user.click(screen.getByRole("option", { name: /^EQ-2/ }));
@@ -397,6 +432,7 @@ describe("2.5D Layout connections", () => {
     manifest.cables!.push(cable({ cable_id: cableId, source_equipment_key: "EQ-FIX", target_equipment_key: "EQ-2" }));
     const user = userEvent.setup();
     render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const search = await screen.findByLabelText("Find equipment");
     await user.type(search, cableId.toLowerCase());
     await user.keyboard("{Enter}");
@@ -442,6 +478,7 @@ describe("2.5D Layout connections", () => {
         { equipment_id: "IAD06-INV6-01", test_tracking_required: false },
       ]} />
     </DashboardResourcesProvider>);
+    await expandLayoutControls();
     const search = await screen.findByLabelText("Find equipment");
     expect(loadResources).not.toHaveBeenCalled();
     const map = screen.getByRole("img", { name: /^(First Floor|All floors) equipment layout$/ });
@@ -539,6 +576,7 @@ describe("2.5D Layout connections", () => {
     if (hasEnergizedCable) manifest.floors[1].equipment[0].energized_completed_at = "2026-10-14T09:00:00";
     const user = userEvent.setup();
     render(<LayoutPlanPage />);
+    await expandLayoutControls();
 
     const filter = await screen.findByRole("button", { name: "Energized cable" });
     expect(filter).toHaveTextContent(hasEnergizedCable ? "1" : "0");
@@ -569,6 +607,7 @@ describe("2.5D Layout connections", () => {
     const route = () => screen.getByRole("button", { name: new RegExp(`^${cableId}:`) });
     const details = () => within(screen.getByLabelText("Cable details"));
     const { unmount } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
 
     await user.click(await screen.findByRole("button", { name: `${cableId}: Testing Not Confirmed` }));
     const mark = details().getByRole("button", { name: "Confirm cable energized" });
@@ -741,6 +780,7 @@ describe("2.5D Layout connections", () => {
     manifest.cables![1].system_element_status = "L3: Pre Func Testing & Startup";
     const user = userEvent.setup();
     render(<LayoutPlanPage />);
+    await expandLayoutControls();
 
     await screen.findByRole("button", { name: `${failed.cable_id}: Test Failed` });
     const route = () => screen.getByRole("button", { name: new RegExp(`^${failed.cable_id}: Test Failed`) });
@@ -806,6 +846,7 @@ describe("2.5D Layout connections", () => {
   it.each(["plan", "isometric"])("matches a standard notch with 34 small wheel events in %s view", async (view) => {
     localStorage.setItem(LAYOUT_VIEW_KEY, view);
     render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const map = await screen.findByRole("img", { name: /^(First Floor|All floors) equipment layout$/ });
     vi.spyOn(map, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 400 } as DOMRect);
     const readView = () => map.getAttribute("viewBox")!.split(" ").map(Number);
@@ -850,6 +891,7 @@ describe("2.5D Layout connections", () => {
       device("FD-CABLE", { equipment_type: "Feeder Cable - LV" }));
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     expect(await screen.findByRole("button", { name: "2.5D" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByLabelText("Floor")).toHaveValue("all-floors");
     expect(container.querySelectorAll("[data-device-kind]")).toHaveLength(4);
@@ -877,7 +919,7 @@ describe("2.5D Layout connections", () => {
     manifest.cables![0].eps_daily_report_name = "10-14.md";
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
-    await screen.findByRole("button", { name: "2.5D" });
+    await screen.findByRole("img", { name: "All floors equipment layout" });
     expect(container.querySelector('[data-cable-state="pending"]')).toBeInTheDocument();
     expect(container.querySelector("[data-cable-missing-report]")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /FDR-IAD06-EQ-1-IAD06-EQ-FIX:/ }));
@@ -895,7 +937,7 @@ describe("2.5D Layout connections", () => {
     });
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
-    await screen.findByRole("button", { name: "2.5D" });
+    await screen.findByRole("img", { name: "All floors equipment layout" });
     expect(container.querySelector('[data-cable-state="updated"]')).toBeInTheDocument();
     expect(container.querySelector("[data-cable-missing-report]")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /FDR-IAD06-MDB6-01A-IAD06-ATS-TX-HTP6-01A:/ }));
@@ -1028,6 +1070,7 @@ describe("2.5D Layout connections", () => {
     isometricDataset();
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     await user.click(await screen.findByRole("button", { name: /FDR-IAD06-EQ-1-IAD06-EQ-FIX:/ }));
     await user.click(screen.getByRole("button", { name: /^Cable connections \(\d+\)$/ }));
     expect(container.querySelector("[data-layout-layer=cables]")).not.toBeInTheDocument();
@@ -1050,6 +1093,7 @@ describe("2.5D Layout connections", () => {
     ];
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const toggle = await screen.findByRole("button", { name: "Infralink updated · Report missing" });
     const route = (id: string) => container.querySelector(`[data-cable-id="${id}"]`)!;
     const unrelated = screen.getByRole("button", { name: "EQ-UNKNOWN: Unknown" });
@@ -1083,6 +1127,7 @@ describe("2.5D Layout connections", () => {
     ];
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const route = (id: string) => container.querySelector(`[data-cable-id="${id}"]`)!;
     const state = await screen.findByRole("button", { name: "Tested - Infralink Update Pending" });
     await user.click(state);
@@ -1105,6 +1150,7 @@ describe("2.5D Layout connections", () => {
     manifest.cables![0].system_element_status = "L3: Pre Func Testing & Startup";
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const toggle = await screen.findByRole("button", { name: "Infralink updated · Report missing" });
     await user.click(screen.getByRole("button", { name: /^Cable connections \(\d+\)$/ }));
     await user.click(toggle);
@@ -1132,6 +1178,7 @@ describe("2.5D Layout connections", () => {
     isometricDataset();
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     await user.click(await screen.findByRole("button", { name: /^Cable connections \(\d+\)$/ }));
     expect(screen.getByRole("button", { name: /^Cable connections \(\d+\)$/ })).toHaveAttribute("aria-pressed", "false");
     expect(container.querySelectorAll("[data-cable-id]")).toHaveLength(0);
@@ -1155,6 +1202,7 @@ describe("2.5D Layout connections", () => {
     const pathSpy = vi.spyOn(isometricUtils, "layoutCablePath");
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const device = await screen.findByRole("button", { name: "EQ-FIX: Not Energized" });
     const model = device.querySelector("[data-device-model]");
     const pathCalls = pathSpy.mock.calls.length;
@@ -1196,6 +1244,7 @@ describe("2.5D Layout connections", () => {
     localStorage.setItem(LAYOUT_OVERRIDES_KEY, JSON.stringify({ "EQ-FIX": "energizeToday" }));
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const map = await screen.findByRole("img", { name: /^(First Floor|All floors) equipment layout$/ });
     const original = map.getAttribute("viewBox");
     await user.type(screen.getByLabelText("Find equipment"), "EQ-1");
@@ -1216,6 +1265,7 @@ describe("2.5D Layout connections", () => {
     manifest.floors[0].equipment.push(device("EQ-FAR", { rect: { x: 4000, y: 4000, width: 30, height: 20 } }));
     const user = userEvent.setup();
     render(<LayoutPlanPage />);
+    await expandLayoutControls();
     expect(await screen.findByRole("button", { name: "EQ-FAR: Not Energized" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "EQ-1: Energized" }));
     await user.click(screen.getByRole("button", { name: "Zoom to device" }));
@@ -1246,6 +1296,7 @@ describe("2.5D Layout connections", () => {
     isometricDataset();
     const user = userEvent.setup();
     render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const map = await screen.findByRole("img", { name: /^(First Floor|All floors) equipment layout$/ });
     const clearFocusButton = screen.getByText("Clear focus").closest("button")!;
     expect(clearFocusButton).toHaveClass("invisible");
@@ -1267,6 +1318,7 @@ describe("LayoutPlanPage", () => {
     localStorage.setItem(LAYOUT_VIEW_KEY, view);
     const user = userEvent.setup();
     render(<LayoutPlanPage />);
+    await expandLayoutControls();
     await screen.findByRole("button", { name: "EQ-1: Energized" });
     const map = screen.getByLabelText("Layout map");
     vi.spyOn(map, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 400 } as DOMRect);
@@ -1310,6 +1362,7 @@ describe("LayoutPlanPage", () => {
   it("keeps fixed equipment coordinates and overrides across floors and resets every floor", async () => {
     const user = userEvent.setup();
     render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const fixed = await screen.findByRole("button", { name: "EQ-FIX: Not Energized" });
     const before = fixed.querySelector("rect")?.outerHTML;
     await user.click(fixed);
@@ -1346,6 +1399,7 @@ describe("LayoutPlanPage", () => {
   it("finds equipment and zooms to selection", async () => {
     const user = userEvent.setup();
     render(<LayoutPlanPage />);
+    await expandLayoutControls();
     await screen.findByRole("button", { name: "EQ-1: Energized" });
     const map = screen.getByRole("img", { name: /^(First Floor|All floors) equipment layout$/ });
     const original = map.getAttribute("viewBox");
@@ -1363,6 +1417,7 @@ describe("LayoutPlanPage", () => {
   it("confirms keyboard suggestions and changes floor before zooming", async () => {
     const user = userEvent.setup();
     render(<LayoutPlanPage />);
+    await expandLayoutControls();
     await screen.findByRole("button", { name: "EQ-1: Energized" });
     await user.type(screen.getByLabelText("Find equipment"), "EQ-");
     await user.keyboard("{ArrowDown}{Enter}");
@@ -1377,6 +1432,7 @@ describe("LayoutPlanPage", () => {
   it("keeps suggestions mounted through Safari touch activation before selecting the tapped result", async () => {
     const user = userEvent.setup();
     render(<LayoutPlanPage />);
+    await expandLayoutControls();
     await screen.findByRole("button", { name: "EQ-1: Energized" });
     const input = screen.getByRole("combobox", { name: "Find equipment" });
     await user.type(input, "EQ-");
@@ -1461,6 +1517,7 @@ describe("LayoutPlanPage", () => {
     fetchMock.mockResolvedValue(manifest);
     const user = userEvent.setup();
     const { container } = render(<LayoutPlanPage />);
+    await expandLayoutControls();
     await screen.findByRole("button", { name: "EQ-1: Energized" });
     expect(container.querySelector('[data-layout-region="pod"]')).toBeInTheDocument();
     expect(container.querySelector('[data-room-label="E6-110-01"] text')).toHaveTextContent("E6-110-01");
@@ -1508,6 +1565,7 @@ describe("LayoutPlanPage", () => {
   it("box-selects devices without panning and batch-plans only unenergized equipment", async () => {
     const user = userEvent.setup();
     render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const map = await screen.findByRole("img", { name: /^(First Floor|All floors) equipment layout$/ });
     vi.spyOn(map, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 400 } as DOMRect);
     const before = map.getAttribute("viewBox");
@@ -1532,6 +1590,7 @@ describe("LayoutPlanPage", () => {
   it("allows click/keyboard selection, clearing and Escape cancellation in box-select mode", async () => {
     const user = userEvent.setup();
     render(<LayoutPlanPage />);
+    await expandLayoutControls();
     const device = await screen.findByRole("button", { name: "EQ-FIX: Not Energized" });
     await user.click(screen.getByRole("button", { name: "Box select" }));
     await user.click(device);
