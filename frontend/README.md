@@ -64,6 +64,9 @@ Details put Equipment Summary first, followed by Energization readiness and
 NETA Test Report / Connected cables side by side (stacked on narrow screens).
 Both evidence lists expand to show all items without an internal height limit;
 the detail drawer scrolls as a whole. Asset information follows the evidence.
+Opening details moves keyboard focus to the drawer heading. Escape closes the
+drawer and returns focus to the equipment ID. Tabbing through the results
+scrolls focused controls into view beside the sticky equipment column.
 
 **Energization ready** requires explicit equipment `neta_complete === true` and
 every connected cable tested with an ATP or NETA report. Test states reuse

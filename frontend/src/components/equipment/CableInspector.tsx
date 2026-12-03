@@ -63,5 +63,5 @@ export function CableInspector({ anchor, children, onClose }: {
     className="fixed z-50 overflow-y-auto overscroll-contain rounded-lg border border-slate-300 bg-card p-4 shadow-xl outline-none"
     style={position} onClick={(event) => event.stopPropagation()}>
     {children}
-  </div>, document.body);
+  </div>, anchor?.closest("dialog") ?? document.body);
 }

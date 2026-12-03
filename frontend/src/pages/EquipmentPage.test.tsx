@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,51 @@ import * as positionCheck from "../utils/loadNetaPositionCheck";
 import { EquipmentPage } from "./EquipmentPage";
 
 describe("EquipmentPage", () => {
+  it("opens a named equipment dialog from the keyboard, focuses its title and handles cancel", async () => {
+    const user = userEvent.setup();
+    const equipmentId = "IAD06-EQ-1";
+    const data = makeDashboardData({ equipment: [{ equipment_id: equipmentId }] });
+    render(<MemoryRouter><EquipmentPage data={data} /></MemoryRouter>);
+
+    const trigger = screen.getByRole("button", { name: equipmentId });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+
+    const dialog = screen.getByRole("dialog", { name: equipmentId });
+    expect(within(dialog).getByRole("heading", { name: equipmentId })).toHaveFocus();
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(dialog).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("scrolls a focused report button out from behind the sticky equipment column", async () => {
+    const user = userEvent.setup();
+    const equipmentId = "IAD06-EQ-1";
+    const data = makeDashboardData({
+      equipment: [{ equipment_id: equipmentId, neta_test_report: "Equipment.pdf" }],
+    });
+    render(<MemoryRouter><EquipmentPage data={data} /></MemoryRouter>);
+
+    const results = screen.getByRole("region", { name: "Equipment results" });
+    const row = within(results).getByRole("cell", { name: equipmentId }).closest("tr")!;
+    const report = within(row).getByRole("button", { name: "1 reports" });
+    const scrollBy = vi.fn();
+    Object.defineProperties(results, {
+      clientWidth: { value: 1000 },
+      clientHeight: { value: 640 },
+      scrollBy: { value: scrollBy },
+    });
+    vi.spyOn(row.cells[0], "getBoundingClientRect").mockReturnValue(new DOMRect(0, 60, 250, 80));
+    vi.spyOn(report, "getBoundingClientRect").mockReturnValue(new DOMRect(45, 75, 72, 32));
+    const matches = report.matches.bind(report);
+    vi.spyOn(report, "matches").mockImplementation((selector) => selector === ":focus-visible" || matches(selector));
+
+    within(row).getByRole("button", { name: equipmentId }).focus();
+    await user.tab();
+    expect(report).toHaveFocus();
+    expect(scrollBy).toHaveBeenCalledWith(-209, 0);
+  });
+
   it("applies the baseline issue from a shared Equipment link when position data loads", async () => {
     const user = userEvent.setup();
     const equipment = ["EQ-MISSING", "EQ-FAIL", "EQ-PASS"].map((equipment_id) => ({ equipment_id }));

@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, ChevronRight, CircleHelp, Repeat2, X, XCircle } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { useDashboardResources } from "../../contexts/DashboardResourcesContext";
 import { useNetaReportManifest } from "../../contexts/NetaReportManifestContext";
@@ -302,6 +302,42 @@ export function EquipmentDetailDrawer({
   onNetaReportsChanged,
   positionEntry = null,
 }: EquipmentDetailDrawerProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const titleId = useId();
+  const isOpen = equipment !== null;
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) return;
+
+    const trigger = document.activeElement;
+    dialog.showModal();
+    titleRef.current?.focus({ preventScroll: true });
+    return () => {
+      dialog.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, [isOpen]);
+
+  function wrapTab(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.key !== "Tab" || event.defaultPrevented) return;
+
+    const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+      "a[href], button, input, select, textarea, iframe, summary, [tabindex]",
+    )).filter((element) => element.tabIndex >= 0 && !element.matches(":disabled") &&
+      element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible");
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    const destination = event.shiftKey
+      ? (event.target === first || event.target === titleRef.current ? last : undefined)
+      : (event.target === last ? first : undefined);
+    if (destination) {
+      event.preventDefault();
+      destination.focus();
+    }
+  }
+
   if (!equipment) {
     return null;
   }
@@ -319,18 +355,24 @@ export function EquipmentDetailDrawer({
   const trackingRequired = requiresEquipmentTestTracking(equipment);
 
   return (
-    <div className="fixed inset-0 z-40">
-      <button
-        aria-label="Close equipment detail overlay"
-        className="absolute inset-0 bg-black/20"
-        onClick={onClose}
-        type="button"
-      />
+    <dialog
+      aria-labelledby={titleId}
+      className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none overflow-visible bg-transparent p-0 text-foreground backdrop:bg-black/20"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      onKeyDown={wrapTab}
+      ref={dialogRef}
+    >
       <aside className="absolute right-0 top-0 flex h-full w-full max-w-6xl flex-col overflow-hidden border-l bg-background shadow-xl xl:w-[78vw]">
         <header className="border-b bg-card p-5">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <h2 className="break-words text-xl font-semibold tracking-normal">
+              <h2 className="break-words text-xl font-semibold tracking-normal" id={titleId} ref={titleRef} tabIndex={-1}>
                 {equipment.display_equipment_id}
               </h2>
               <EquipmentExternalLinks equipmentId={equipment.equipment_id} />
@@ -344,7 +386,12 @@ export function EquipmentDetailDrawer({
           </div>
         </header>
 
-        <div className="flex-1 overflow-y-auto p-5">
+        <div
+          aria-label="Equipment details"
+          className="flex-1 overflow-y-auto p-5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          role="region"
+          tabIndex={0}
+        >
           <div className="grid grid-cols-1 gap-4">
             <Card>
               <CardContent className="space-y-4 p-4">
@@ -436,6 +483,6 @@ export function EquipmentDetailDrawer({
           </div>
         </div>
       </aside>
-    </div>
+    </dialog>
   );
 }

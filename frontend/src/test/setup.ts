@@ -19,6 +19,16 @@ Object.defineProperty(globalThis, "ResizeObserver", {
   value: ResizeObserverStub,
 });
 
+// jsdom exposes the dialog element but lacks its native modal methods.
+if (!HTMLDialogElement.prototype.showModal) {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+}
+
 if (!Element.prototype.setPointerCapture) {
   Element.prototype.setPointerCapture = () => undefined;
 }

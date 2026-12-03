@@ -7,7 +7,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ChevronsUpDown, Repeat2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FocusEvent } from "react";
 
 import { useNetaReportManifest } from "../../contexts/NetaReportManifestContext";
 import { cn } from "../../utils/cn";
@@ -46,6 +46,40 @@ interface EquipmentTableProps {
 
 const PAGE_SIZE = 100;
 type ReportNameMode = "original" | "gc";
+
+function revealTableFocus({ currentTarget: viewport, target }: FocusEvent<HTMLDivElement>) {
+  if (!viewport.clientWidth || !viewport.contains(target) || !target.matches(":focus-visible")) return;
+
+  const cell = target.closest("th, td");
+  const firstCell = cell?.parentElement?.firstElementChild;
+  if (!cell || !firstCell) return;
+
+  // Leave room for the focus ring and the sticky cells that cover the scrollport.
+  const inset = 4;
+  const frame = viewport.getBoundingClientRect();
+  const bounds = target.getBoundingClientRect();
+  const leftEdge = frame.left + viewport.clientLeft;
+  const topEdge = frame.top + viewport.clientTop;
+  const right = leftEdge + viewport.clientWidth - inset;
+  const bottom = topEdge + viewport.clientHeight - inset;
+  const left = firstCell.getBoundingClientRect().right + inset;
+  const header = cell.closest("table")?.tHead?.rows[0]?.cells[0];
+  const top = (header?.getBoundingClientRect().bottom ?? topEdge) + inset;
+
+  let x = 0;
+  if (firstCell !== cell) {
+    if (bounds.left < left) x = bounds.left - left;
+    else if (bounds.right > right) x = Math.min(bounds.right - right, bounds.left - left);
+  }
+
+  let y = 0;
+  if (cell.tagName === "TD") {
+    if (bounds.top < top) y = bounds.top - top;
+    else if (bounds.bottom > bottom) y = Math.min(bounds.bottom - bottom, bounds.top - top);
+  }
+
+  if (x || y) viewport.scrollBy(x, y);
+}
 
 function ConnectedCablesCell({ equipment, cableIndex }: { equipment: FlattenedEquipmentRow; cableIndex: ConnectedCableIndex | null }) {
   const [expanded, setExpanded] = useState(false);
@@ -135,6 +169,7 @@ export function EquipmentTable({ rows, selectedRowId, onSelectEquipment, priorit
             className="equipment-id-button"
             onClick={(event) => {
               event.stopPropagation();
+              event.currentTarget.focus({ preventScroll: true });
               onSelectEquipment(row.original);
             }}
             type="button"
@@ -307,7 +342,7 @@ export function EquipmentTable({ rows, selectedRowId, onSelectEquipment, priorit
           />
         ) : (
           <div>
-            <div aria-label="Equipment results" className="equipment-table-scroll" role="region" tabIndex={0}>
+            <div aria-label="Equipment results" className="equipment-table-scroll" onFocus={revealTableFocus} role="region" tabIndex={0}>
             <table className="w-full min-w-[1420px] text-left text-sm">
               <caption className="sr-only">Equipment, PDM associations, test reports and open cases. Select an equipment ID to open its details.</caption>
               <thead className="border-b text-xs uppercase text-muted-foreground">
@@ -352,7 +387,10 @@ export function EquipmentTable({ rows, selectedRowId, onSelectEquipment, priorit
                       )}
                       data-selected={isSelected}
                       key={row.id}
-                      onClick={() => onSelectEquipment(original)}
+                      onClick={(event) => {
+                        event.currentTarget.querySelector<HTMLButtonElement>(".equipment-id-button")?.focus({ preventScroll: true });
+                        onSelectEquipment(original);
+                      }}
                     >
                       {row.getVisibleCells().map((cell, cellIndex) => (
                         <td
