@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { useNetaReportManifest } from "../../contexts/NetaReportManifestContext";
-import { getEquipmentNetaReportNames, hasGcNetaReportLinks, type NetaReportNameMode } from "../../utils/netaReports";
+import { getNetaReportNames, hasGcNetaReportLinks, type NetaReportNameMode } from "../../utils/netaReports";
 import { NetaReportChips } from "./NetaReportChips";
 import { NetaDuplicatePanel } from "./NetaDuplicatePanel";
 
@@ -10,7 +10,7 @@ export function NetaReportSection({ equipmentId, value }: {
   value?: string | null;
 }) {
   const manifest = useNetaReportManifest(Boolean(equipmentId || value));
-  const reports = getEquipmentNetaReportNames(value, manifest, equipmentId);
+  const reports = getNetaReportNames(value);
   const [nameMode, setNameMode] = useState<NetaReportNameMode>("original");
   if (!reports.length) return null;
   return (

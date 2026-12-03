@@ -245,8 +245,9 @@ describe("EquipmentPage", () => {
     const user = userEvent.setup();
     const data = makeDashboardData({
       pdms: [],
-      equipment: [{ equipment_id: "EQ-REPORTS", neta_test_report: "Original-1.pdf; Original-2.pdf" }],
-      netaReportManifest: { completed_report_revisions: { "eq-reports": ["Original-1.pdf", "Update.pdf"] }, records: [
+      // The equipment ETL already merged the published Updates report into neta_test_report.
+      equipment: [{ equipment_id: "EQ-REPORTS", neta_test_report: "Original-1.pdf; Original-2.pdf; Update.pdf" }],
+      netaReportManifest: { records: [
         { source_key: "downloaded", report_name: "Original-1.pdf", url: "/neta-reports/Original-1.pdf" },
         { source_key: "gc", source_report_name: "Original-1.pdf", report_name: "GC-Equipment-Report.pdf", url: "/gc-reports/GC-Equipment-Report.pdf" },
         { source_key: "downloaded", report_name: "Original-2.pdf", url: "/neta-reports/Original-2.pdf" },

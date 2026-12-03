@@ -113,11 +113,10 @@ def test_published_revision_includes_updates_and_versions_same_name_links(tracke
               'primary_expected': ['Report.pdf', 'Removed.pdf'], 'expected': ['Report.pdf', 'Updates only.pdf'],
               'download_hashes': {'Report.pdf': 'a' * 64, 'Updates only.pdf': 'b' * 64},
               'organized_hashes': {str(gc.resolve()): 'a' * 64}}
-    state(tracker, temporary_cleaned=False, **fields)
-    assert builder.build_neta_report_manifest()['completed_report_revisions'] == {}
+    # Report names for the revision are applied to equipment.json (test_neta_report_revisions).
     state(tracker, temporary_cleaned=True, **fields)
     manifest = builder.build_neta_report_manifest()
-    assert manifest['completed_report_revisions'] == {'eq-1': ['Report.pdf', 'Updates only.pdf']}
+    assert 'completed_report_revisions' not in manifest
     assert sorted(row['url'].split('?v=')[-1] for row in manifest['records']) == ['a' * 64, 'a' * 64, 'b' * 64]
 
 

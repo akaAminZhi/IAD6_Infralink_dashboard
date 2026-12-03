@@ -18,11 +18,17 @@ from openpyxl.utils.datetime import from_excel
 try:
     from .file_discovery import get_input_files
     from .json_utils import file_metadata, write_json as write_json_payload
+    from .neta_report_revisions import (
+        apply_report_revisions, downloaded_reports_dir, load_report_revisions, tracker_root,
+    )
     from .tracking_rules import requires_equipment_test_tracking
     from .workbook_cache import cached_normalizer
 except ImportError:
     from file_discovery import get_input_files
     from json_utils import file_metadata, write_json as write_json_payload
+    from neta_report_revisions import (
+        apply_report_revisions, downloaded_reports_dir, load_report_revisions, tracker_root,
+    )
     from tracking_rules import requires_equipment_test_tracking
     from workbook_cache import cached_normalizer
 
@@ -400,7 +406,11 @@ def write_csv(records: list[dict], output_path: Path) -> None:
 
 def main() -> None:
     system_elements_path = get_input_files()["system_elements"]
-    records = normalize_equipment(system_elements_path)
+    # Published completed-report revisions replace superseded JC2 attachments once, here.
+    records = apply_report_revisions(
+        normalize_equipment(system_elements_path),
+        load_report_revisions(downloaded_reports_dir(tracker_root())),
+    )
     write_json(records, OUTPUT_JSON_PATH, system_elements_path)
     write_csv(records, OUTPUT_CSV_PATH)
     print(f"Wrote {len(records)} equipment records to {OUTPUT_JSON_PATH}")

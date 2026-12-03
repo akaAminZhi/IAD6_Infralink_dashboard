@@ -27,7 +27,7 @@ import { fetchJson } from "../utils/dataLoaders";
 import { formatDateTime } from "../utils/formatters";
 import { LAYOUT_CABLE_MISSING_REPORT_MESSAGE, LAYOUT_CABLE_TEST_STATES, layoutCableMissingReport, layoutCableTestState, type LayoutCableTestState } from "../utils/cableTestUtils";
 import { getLayoutCableReportNames } from "../utils/layoutReportUtils";
-import { getEquipmentNetaReportNames } from "../utils/netaReports";
+import { getNetaReportNames } from "../utils/netaReports";
 import { ALL_LAYOUT_FLOORS, buildCombinedLayoutScene, isometricLayoutEquipment, layoutCableGeometry, layoutFloorFootprint } from "../utils/layoutSceneUtils";
 import {
   DEVICE_KIND_LABELS, LAYOUT_VIEW_KEY, layoutCableLanes, layoutConnectionBounds, layoutDeviceHeight, layoutDeviceKind,
@@ -395,10 +395,8 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
   const zoom = fullBounds.width / bounds.width;
   const selected = selectionMode ? undefined : rows.find((row) => row.annotation_id === selectedId && selectionKeys.has(row.equipment_key))
     ?? rows.find((row) => selectionKeys.has(row.equipment_key));
-  const selectedEquipmentReports = useMemo(() => getEquipmentNetaReportNames(selected?.neta_test_report,
-    netaReportManifest, selected?.matched_equipment_id ?? selected?.equipment_key), [selected, netaReportManifest]);
-  const unplacedEquipmentReports = getEquipmentNetaReportNames(unplacedEquipment?.neta_test_report,
-    netaReportManifest, unplacedEquipment?.equipment_id);
+  const selectedEquipmentReports = useMemo(() => getNetaReportNames(selected?.neta_test_report), [selected]);
+  const unplacedEquipmentReports = getNetaReportNames(unplacedEquipment?.neta_test_report);
   const selectedConnections = useMemo(() => selected ? cableIndex.byEquipment.get(selected.equipment_key) ?? [] : [], [selected, cableIndex]);
   const selectedCableCounts = useMemo(() => selectedConnections.reduce((counts, cable) => {
     const state = layoutCableTestState(cable);

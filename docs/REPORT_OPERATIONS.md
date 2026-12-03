@@ -55,6 +55,14 @@ or adopt the candidate. The next manually triggered Tracker
 formal reports. Refresh Dashboard ETL afterward so the active filenames and
 PDF links reflect the published batch.
 
+Infralink keeps a replaced main attachment, so the JC2 export still lists it
+after the refresh. `normalize_equipment.py` applies each published revision once
+(`scripts/etl/neta_report_revisions.py`): it drops main attachments present at
+discovery but not chosen, adds the published reports, and keeps JC2 attachments
+posted later, which signal that another refresh is due. Every page and statistic
+reads the resulting `neta_test_report` from `equipment.json`; the frontend does
+not merge report names itself.
+
 ## CxAlloy upload status
 
 Refresh from local evidence with `python scripts/etl/build_cxalloy_report_status.py`

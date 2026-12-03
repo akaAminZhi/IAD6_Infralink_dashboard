@@ -20,9 +20,11 @@ from scripts.automation.neta_duplicates import read_snapshot
 
 try:
     from .json_utils import file_metadata, write_json as write_json_payload
+    from .neta_report_revisions import read_lifecycle
     from .schemas import NetaDuplicateAudit, NetaReportFileRecord
 except ImportError:
     from json_utils import file_metadata, write_json as write_json_payload
+    from neta_report_revisions import read_lifecycle
     from schemas import NetaDuplicateAudit, NetaReportFileRecord
 
 
@@ -172,33 +174,6 @@ def create_public_directory_link(public_directory: Path, source_directory: Path)
         "target": str(source_directory),
         "status": "created",
         "message": message,
-    }
-
-
-def read_lifecycle(source_directory: Path) -> dict[str, Any]:
-    state_path = source_directory / "neta_lifecycle.json"
-    if not state_path.exists():
-        return {}
-    state = json.loads(state_path.read_text(encoding="utf-8"))
-    if (not isinstance(state, dict) or state.get("version") != 1
-            or not isinstance(state.get("devices"), dict)
-            or not all(isinstance(entry, dict) for entry in state["devices"].values())):
-        raise ValueError(f"Invalid NETA lifecycle state: {state_path}")
-    return {key.casefold(): entry for key, entry in state["devices"].items()}
-
-
-def completed_report_revisions(lifecycle: dict[str, Any], records: list[dict[str, Any]]) -> dict[str, list[str]]:
-    published: dict[str, set[str]] = {}
-    for row in records:
-        if row['source_key'] == 'downloaded' and row['report_stage'] == 'formal' and row['bytes'] > 0:
-            key = (row['equipment_id'] or '').casefold()
-            published.setdefault(key, set()).add(row['report_name'].casefold())
-    return {
-        key: [name for name in entry.get('expected', [])
-              if isinstance(name, str) and name.casefold() in published.get(key, set())]
-        for key, entry in lifecycle.items()
-        if 'primary_expected' in entry and entry.get('report_stage') == 'formal'
-        and entry.get('formal_ready') is True and entry.get('temporary_cleaned') is True
     }
 
 
@@ -352,7 +327,6 @@ def build_neta_report_manifest(tracker_root: Path | None = None) -> dict[str, An
         "source_directories": source_directories,
         "public_links": public_links,
         "records": records,
-        "completed_report_revisions": completed_report_revisions(lifecycle, records),
         "duplicate_audit": NetaDuplicateAudit(**duplicate_audit).to_dict(),
     }
 

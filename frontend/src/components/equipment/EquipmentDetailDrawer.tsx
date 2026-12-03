@@ -22,8 +22,8 @@ import {
   type FlattenedEquipmentRow,
 } from "../../utils/equipmentUtils";
 import {
-  getEquipmentNetaReportNames,
   getGcReportRecord,
+  getNetaReportNames,
   hasGcNetaReportLinks,
   type NetaReportNameMode,
 } from "../../utils/netaReports";
@@ -146,7 +146,7 @@ function NetaReportNames({
   const [nameMode, setNameMode] = useState<NetaReportNameMode>("original");
   const [savingFile, setSavingFile] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const reportNames = getEquipmentNetaReportNames(value, manifest, equipmentId);
+  const reportNames = getNetaReportNames(value);
   const canShowGcNames = hasGcNetaReportLinks(reportNames, manifest, equipmentId);
 
   async function handleStatusChange(file: string, status: "PASSED" | "FAILED") {
