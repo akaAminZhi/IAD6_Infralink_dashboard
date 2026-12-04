@@ -176,6 +176,13 @@ completion alone does not replace the explicit completion flag for this filter.
 Overview loads the equipment dataset to include standalone assets consistently
 with Equipment. Per-file badges and upload behavior are unchanged.
 
+After a NETA Complete reset, the Tracker moves the device's reports into a new
+temporary set. A temporary PDF counts as uploaded when its bytes appear in the
+target's most recent verified formal upload, which is what CxAlloy currently
+holds. Older formal uploads do not count, because a formal replacement deletes
+them. Formal rows that the reset marked `superseded` are checked one batch at a
+time against the upload receipts (`build_cxalloy_report_status.py`).
+
 ## Temporary and formal NETA reports
 
 Equipment, PDM and Issues report views, Power Plan/MV equipment details and

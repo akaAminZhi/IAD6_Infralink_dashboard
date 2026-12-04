@@ -148,6 +148,47 @@ def test_completed_refresh_retains_only_proven_formal_files(tmp_path: Path, case
     }[case]
 
 
+@pytest.mark.parametrize("revision", ["failed_original", "adopted_update"])
+def test_reset_temporary_files_match_only_the_latest_formal_upload(tmp_path: Path, revision: str) -> None:
+    """After a NETA Complete reset, bytes already on CxAlloy are not pending again."""
+    sha = lambda data: hashlib.sha256(data).hexdigest()
+    same, failed, revised, new = b"unchanged report", b"failed original", b"adopted update", b"new report"
+    temporary = tmp_path / "_temporary" / "EQ-1"
+    temporary.mkdir(parents=True)
+    current_bytes = {"same.pdf": same, "fb5.pdf": failed if revision == "failed_original" else revised,
+                     "new.pdf": new}
+    for name, data in current_bytes.items():
+        (temporary / name).write_bytes(data)
+    device = {"device_name": "IAD06-EQ-1", "parsed_source": "ASSET"}
+    current = [{**device, "source_path": f"downloads/_temporary/EQ-1/{name}", "output_path": str(temporary / name),
+                "status": "copied", "source_sha256": sha(data), "report_stage": "temporary", "batch_id": "temp"}
+               for name, data in current_bytes.items()]
+    receipts, retired = [], []
+    # July formal set (with the failed report), then the 12-03 replacement with the adopted update.
+    for batch, uploaded_at, fb5 in (("older", "2026-07-15T10:00:00-04:00", failed),
+                                    ("latest", "2026-12-03T13:51:45-05:00", revised)):
+        files = {"same.pdf": same, "fb5.pdf": fb5}
+        retired += [{**device, "source_path": f"downloads/EQ-1/{name}", "output_path": f"EQ-1/{name}",
+                     "status": "superseded", "source_sha256": sha(data), "report_stage": "formal",
+                     "batch_id": batch} for name, data in files.items()]
+        package = hashlib.sha256()
+        for name in sorted(files, key=str.casefold):
+            package.update(name.encode() + b"\0" + sha(files[name]).encode() + b"\0")
+        receipts.append({"target_equipment": "EQ-1", "status": "uploaded", "report_stage": "formal",
+                         "batch_id": batch, "uploaded_at": uploaded_at, "pdf_path": "EQ-1/same.pdf;EQ-1/fb5.pdf",
+                         "source_path": "downloads/EQ-1/same.pdf;downloads/EQ-1/fb5.pdf",
+                         "sha256": hashlib.sha256(f"formal:{batch}:{package.hexdigest()}".encode()).hexdigest()})
+    rename_manifest, upload_manifest = tmp_path / "rename.csv", tmp_path / "upload.csv"
+    write_csv(rename_manifest, list(current[0]), current + retired)
+    write_csv(upload_manifest, list(receipts[0]), receipts)
+
+    record, = build_cxalloy_report_status(rename_manifest, upload_manifest, tmp_path)["records"]
+    statuses = {report["report_name"]: report["upload_status"] for report in record["reports"]}
+    assert statuses == {"same.pdf": "uploaded", "new.pdf": "pending",
+                        "fb5.pdf": "pending" if revision == "failed_original" else "uploaded"}
+    assert record["upload_status"] == "pending"
+
+
 def test_current_hash_controls_uploaded_status(tmp_path: Path) -> None:
     gc_dir = tmp_path / "NETA_eport_To_GC" / "IAD06-PDU6-01A-1"
     first = gc_dir / "first.pdf"

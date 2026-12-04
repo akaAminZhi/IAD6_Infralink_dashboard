@@ -219,6 +219,50 @@ def formal_upload_hashes(
     rows: Iterable[dict[str, str]], uploads: dict[str, list[dict[str, str]]],
 ) -> dict[str, set[str]]:
     """Recover per-file bytes only after reconstructing a confirmed upload digest."""
+    verified: dict[str, set[str]] = defaultdict(set)
+    for target, _upload, digests in verified_formal_uploads(rows, uploads):
+        verified[target].update(digests)
+    return verified
+
+
+def latest_formal_upload_hashes(
+    snapshots: Iterable[Iterable[dict[str, str]]], uploads: dict[str, list[dict[str, str]]],
+) -> dict[str, set[str]]:
+    """Per-file bytes of each target's most recent verified formal upload.
+
+    A formal replacement deletes the previous set on CxAlloy, so only the latest
+    verified formal package describes what the site holds now. Older formal
+    contents are not evidence that a file is still there.
+    """
+    latest: dict[str, tuple[str, set[str]]] = {}
+    for rows in snapshots:
+        for target, upload, digests in verified_formal_uploads(rows, uploads):
+            uploaded_at = clean(upload.get("uploaded_at"))
+            current = latest.get(target)
+            if current is None or uploaded_at > current[0]:
+                latest[target] = (uploaded_at, set(digests))
+            elif uploaded_at == current[0]:
+                current[1].update(digests)
+    return {target: digests for target, (_time, digests) in latest.items()}
+
+
+def retired_formal_snapshots(rows: Iterable[dict[str, str]]) -> list[list[dict[str, str]]]:
+    """Formal rows a Complete reset marked superseded, one snapshot per batch.
+
+    Their files may still be the ones on CxAlloy. Each batch is checked on its
+    own so one filename from two generations stays unambiguous; a row counts only
+    when its package digest matches a confirmed upload.
+    """
+    batches: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        if clean(row.get("status")).casefold() == "superseded" and is_formal(row, "output_path"):
+            batches[clean(row.get("batch_id"))].append({**row, "status": "copied"})
+    return list(batches.values())
+
+
+def verified_formal_uploads(
+    rows: Iterable[dict[str, str]], uploads: dict[str, list[dict[str, str]]],
+) -> Iterable[tuple[str, dict[str, str], list[str]]]:
     catalogs: dict[str, dict[str, set[tuple[str, bool]]]] = defaultdict(lambda: defaultdict(set))
     for row in rows:
         target = target_equipment(row.get("device_name")).casefold()
@@ -231,7 +275,6 @@ def formal_upload_hashes(
         if name.casefold().endswith(".pdf"):
             catalogs[target][name.casefold()].add((digest, cable))
 
-    verified: dict[str, set[str]] = defaultdict(set)
     for target, catalog in catalogs.items():
         for upload in uploads[target]:
             names = [PureWindowsPath(path.strip()).name for path in (upload.get("pdf_path") or "").split(";")]
@@ -245,10 +288,9 @@ def formal_upload_hashes(
                 if not cable:
                     equipment.append((Path(name), digest))
             if matches_upload_digest(combined_sha256(files), upload):
-                verified[target].update(digest for _, digest in files)
+                yield target, upload, [digest for _, digest in files]
             elif equipment and matches_upload_digest(combined_sha256(equipment), upload, field="equipment_sha256"):
-                verified[target].update(digest for _, digest in equipment)
-    return verified
+                yield target, upload, [digest for _, digest in equipment]
 
 
 def completed_refresh_snapshots(tracker_root: Path) -> Iterable[list[dict[str, str]]]:
@@ -439,10 +481,15 @@ def build_cxalloy_report_status(
         if is_formal(row, "pdf_path"):
             target = target_equipment(row.get("target_equipment") or row.get("device_name"))
             formal_receipts[target.casefold()].append(row)
+    snapshots = [rename_rows, *completed_refresh_snapshots(tracker_root)]
     verified_formal = formal_upload_hashes(rename_rows, formal_receipts)
-    for snapshot in completed_refresh_snapshots(tracker_root):
+    for snapshot in snapshots[1:]:
         for target, hashes in formal_upload_hashes(snapshot, formal_receipts).items():
             verified_formal[target].update(hashes)
+    # After a NETA Complete reset the same bytes return as a temporary set; they
+    # are already on CxAlloy when they match the latest verified formal package.
+    current_formal = latest_formal_upload_hashes(
+        [*snapshots, *retired_formal_snapshots(rename_rows)], formal_receipts)
     prior_payload = read_status_payload(prior_status_manifest)
     trusted_prior = trusted_prior_status(prior_payload, upload_rows)
     completed_keys = completed_upload_keys(upload_rows) | completed_status_keys(
@@ -526,6 +573,7 @@ def build_cxalloy_report_status(
                     else "uploaded" if (
                         uploaded or content_plan.aliases.get(path)
                         or (report_file["formal"] and digest in verified_formal.get(target.casefold(), ()))
+                        or (not report_file["formal"] and digest in current_formal.get(target.casefold(), ()))
                         or digest in prior_report_hashes.get(target.casefold(), set())
                     )
                     else "review_required" if path in review_paths
