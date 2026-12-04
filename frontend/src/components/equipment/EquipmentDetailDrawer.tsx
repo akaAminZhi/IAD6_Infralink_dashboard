@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, ChevronRight, CircleHelp, Repeat2, X, XCircle } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 
 import { useDashboardResources } from "../../contexts/DashboardResourcesContext";
 import { useNetaReportManifest } from "../../contexts/NetaReportManifestContext";
@@ -24,17 +25,18 @@ import {
 import {
   getGcReportRecord,
   getNetaReportNames,
+  getNetaReviewReportLink,
   hasGcNetaReportLinks,
   type NetaReportNameMode,
 } from "../../utils/netaReports";
-import { getNetaReviewsForReport } from "../../utils/netaReportReviews";
+import { findNextNetaReviewWithPdf, getNetaReviewsForReport, isPendingNetaReview, type NetaReviewTarget } from "../../utils/netaReportReviews";
 import { getReportDuplicates } from "../../utils/netaDuplicates";
 import type { ConnectedCableIndex } from "../../utils/connectedCables";
 import { ConnectedCablesPanel } from "./ConnectedCablesPanel";
 import { EnergizationReadinessPanel } from "./EnergizationReadinessPanel";
 import { EquipmentExternalLinks } from "../common/EquipmentExternalLinks";
 import { EquipmentUpdateInfo } from "../common/EquipmentUpdateInfo";
-import { NetaReportChips } from "../common/NetaReportChips";
+import { NetaReportChips, ReportPreviewModal, type ReportPreview } from "../common/NetaReportChips";
 import { ResizableNetaReportList } from "../common/ResizableNetaReportList";
 import { Button } from "../ui/button";
 import { Card, CardContent } from "../ui/card";
@@ -50,6 +52,11 @@ import type { NetaPositionEquipment } from "../../types/netaPositions";
 interface EquipmentDetailDrawerProps {
   cableIndex?: ConnectedCableIndex | null;
   equipment: FlattenedEquipmentRow | null;
+  cxalloyEvidenceAt?: string | null;
+  initialReviewTarget?: NetaReviewTarget;
+  getNextEquipmentReviewAction: (excludedFiles: ReadonlySet<string>) => (() => void) | undefined;
+  onReviewPassFilesChange: (files: ReadonlySet<string>) => void;
+  reviewPassFiles?: ReadonlySet<string>;
   associatedRows: FlattenedEquipmentRow[];
   netaReportReviews: NetaReportReviewsResponse | null;
   netaReviewsEditable?: boolean;
@@ -121,6 +128,108 @@ function reviewTone(status: NetaReportReview["status"] | null) {
   };
 }
 
+type ReviewDecision = "PASSED" | "FAILED";
+
+function PdfReviewDetails({ review, reportName, showFile, editable, onReviewUpdated, previewPanel, onNext }: {
+  review: NetaReportReview;
+  reportName: string;
+  showFile: boolean;
+  editable: boolean;
+  onReviewUpdated: (review: NetaReportReview) => void;
+  previewPanel: HTMLDivElement | null;
+  onNext?: () => void;
+}) {
+  const selectId = useId();
+  const [draft, setDraft] = useState<ReviewDecision | "">("");
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const feedback = useRef<HTMLDivElement>(null);
+  const result = review.status === "PASSED" || review.status === "FAILED" ? review.status : "";
+  const reviewedAt = review.manual_review?.reviewed_at;
+  const tone = reviewTone(review.status);
+
+  useEffect(() => {
+    if (!saving && (saved || saveError)) feedback.current?.scrollIntoView?.({ block: "nearest" });
+  }, [saved, saveError, saving]);
+
+  async function saveDecision() {
+    if (!editable || !draft || draft === result || saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const response = await updateNetaReportReview(review.file, draft);
+      onReviewUpdated(response.report);
+      setSaved(true);
+      setDraft("");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to update the review result.";
+      setSaveError(message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const evidence = review.evidence?.length ? (
+    <div className={cn("space-y-1 leading-relaxed", tone.label)}>
+      {review.evidence.map((line, index) => (
+        <p className="whitespace-pre-wrap break-words" key={index}>{line}</p>
+      ))}
+    </div>
+  ) : review.status !== "PASSED" ? (
+    <p className="text-muted-foreground">No evidence provided in the check results.</p>
+  ) : null;
+  const details = (
+    <div className="space-y-2 text-xs">
+      {showFile ? <p className="break-all font-medium">{review.file}</p> : null}
+      {!previewPanel && evidence}
+      {editable ? (
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="flex flex-col gap-1">
+            <label className="font-medium" htmlFor={selectId}>PDF review result</label>
+            <select aria-label={`PDF review result for ${showFile ? review.file : reportName}`}
+              className="h-8 rounded-md border bg-background px-2 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              disabled={saving}
+              id={selectId}
+              onChange={(event) => {
+                setDraft(event.target.value as ReviewDecision);
+                setSaveError(null);
+              }}
+              value={draft || result}>
+              <option disabled value="">Choose a result</option>
+              <option value="PASSED">PASS</option>
+              <option value="FAILED">FAILED</option>
+            </select>
+          </div>
+          <Button className="h-8 px-3 text-xs" disabled={saving || !draft || draft === result}
+            onClick={() => void saveDecision()} type="button">
+            {saving ? "Saving…" : "Save review decision"}
+          </Button>
+        </div>
+      ) : null}
+      <div className="space-y-1 empty:hidden" ref={feedback}>
+        {saved || review.manual_review?.status || reviewedAt ? (
+          <p className="flex flex-wrap gap-x-2 text-muted-foreground" role="status">
+            <span>Saved result: <strong className="font-semibold text-foreground">{tone.text}</strong></span>
+            {reviewedAt ? <time dateTime={reviewedAt}>{formatDateTime(reviewedAt)}</time> : null}
+          </p>
+        ) : showFile ? <p className={tone.label}>{tone.text}</p> : null}
+        {saveError ? <p className="text-destructive" role="alert">{saveError}</p> : null}
+      </div>
+      {previewPanel && editable ? (
+        <div className="space-y-1">
+          <Button className="h-8 px-3 text-xs" disabled={!onNext || saving} onClick={onNext} type="button" variant="outline">
+            Next pending PDF
+          </Button>
+          {!onNext ? <p className="text-muted-foreground">No more pending PDFs in this review pass.</p> : null}
+        </div>
+      ) : null}
+      {previewPanel && evidence}
+    </div>
+  );
+  return previewPanel ? createPortal(details, previewPanel) : details;
+}
+
 function NetaReportNames({
   value,
   equipmentId,
@@ -128,6 +237,10 @@ function NetaReportNames({
   onReviewUpdated,
   onReportsChanged,
   editable,
+  initialReviewTarget,
+  getNextEquipmentReviewAction,
+  onReviewPassFilesChange,
+  reviewPassFiles,
   positionEntry = null,
 }: {
   value: string | null;
@@ -136,35 +249,63 @@ function NetaReportNames({
   onReviewUpdated: (review: NetaReportReview) => void;
   onReportsChanged?: () => void;
   editable: boolean;
+  initialReviewTarget?: NetaReviewTarget;
+  getNextEquipmentReviewAction: EquipmentDetailDrawerProps["getNextEquipmentReviewAction"];
+  onReviewPassFilesChange: EquipmentDetailDrawerProps["onReviewPassFilesChange"];
+  reviewPassFiles?: ReadonlySet<string>;
   positionEntry?: NetaPositionEquipment | null;
 }) {
   const manifest = useNetaReportManifest();
   const manifestResource = useDashboardResources(["netaReportManifest"]);
   const canRenameGc = useLocalGcRenameAccess();
   const disclosureId = useId();
-  const [expandedReports, setExpandedReports] = useState<Set<string>>(new Set());
+  const [expandedReports, setExpandedReports] = useState(() => new Set(
+    initialReviewTarget ? [initialReviewTarget.reportName] : [],
+  ));
   const [nameMode, setNameMode] = useState<NetaReportNameMode>("original");
-  const [savingFile, setSavingFile] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [showRequestedCopy, setShowRequestedCopy] = useState(true);
+  const [reviewRequest, setReviewRequest] = useState(initialReviewTarget);
+  const [preview, setPreview] = useState<ReportPreview | null>(null);
+  const [previewPanel, setPreviewPanel] = useState<HTMLDivElement | null>(null);
+  const initialReportRef = useRef<HTMLLIElement>(null);
   const reportNames = getNetaReportNames(value);
   const canShowGcNames = hasGcNetaReportLinks(reportNames, manifest, equipmentId);
+  const reportEntries = reportNames.map((reportName) => ({
+    reportName,
+    matchedReviews: getNetaReviewsForReport(reportName, reviews, manifest, equipmentId),
+  }));
+  const currentReviews = reportEntries.find(({ reportName }) => reportName === preview?.displayName)?.matchedReviews ?? [];
+  const linkForReview = (reportName: string, file: string) =>
+    getNetaReviewReportLink(reportName, file, manifest, equipmentId);
+  const previewReview = preview && currentReviews.find((review) =>
+    linkForReview(preview.displayName, review.file)?.url === preview.url &&
+    (editable || review.status !== "PASSED" || review.evidence?.length || review.manual_review),
+  );
+  const reviewedCopy = preview && !previewReview && editable ? currentReviews.find((review) =>
+    linkForReview(preview.displayName, review.file),
+  ) : null;
 
-  async function handleStatusChange(file: string, status: "PASSED" | "FAILED") {
-    if (!editable) return;
-    setSavingFile(file);
-    setSaveError(null);
-    try {
-      const response = await updateNetaReportReview(file, status);
-      onReviewUpdated(response.report);
-    } catch (error) {
-      setSaveError(error instanceof Error ? error.message : "Unable to update the review result.");
-    } finally {
-      setSavingFile(null);
-    }
+  const excludedFiles = previewReview ? new Set(reviewPassFiles).add(previewReview.file) : undefined;
+  const nextTarget = excludedFiles
+    ? findNextNetaReviewWithPdf(value, reviews, manifest, equipmentId, excludedFiles)
+    : undefined;
+
+  function openReview(target: NetaReviewTarget) {
+    setExpandedReports((current) => new Set(current).add(target.reportName));
+    setShowRequestedCopy(true);
+    setReviewRequest(target);
   }
+  const continueReview = nextTarget && excludedFiles ? () => {
+    onReviewPassFilesChange(excludedFiles);
+    openReview(nextTarget);
+  } : excludedFiles && editable ? getNextEquipmentReviewAction(excludedFiles) : undefined;
+
+  useEffect(() => {
+    initialReportRef.current?.scrollIntoView?.({ block: "center", inline: "nearest" });
+  }, [reviewRequest]);
 
   return (
-    <div className="min-w-0">
+    <section aria-label="NETA test reports" className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm font-semibold">NETA Test Report</h3>
@@ -176,9 +317,10 @@ function NetaReportNames({
             aria-label="Toggle NETA report names between original and GC"
             aria-pressed={nameMode === "gc"}
             className="rounded-md border px-1.5 py-1 text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary"
-            onClick={() =>
-              setNameMode((currentMode) => (currentMode === "original" ? "gc" : "original"))
-            }
+            onClick={() => {
+              setShowRequestedCopy(false);
+              setNameMode((currentMode) => (currentMode === "original" ? "gc" : "original"));
+            }}
             title={nameMode === "original" ? "Show GC names" : "Show original names"}
             type="button"
           >
@@ -187,14 +329,11 @@ function NetaReportNames({
         ) : null}
       </div>
       {reportNames.length > 0 ? <ResizableNetaReportList as="ul" className="mt-3 bg-muted/10" contentClassName="divide-y">
-        {reportNames.map((reportName, reportIndex) => {
+        {reportEntries.map(({ reportName, matchedReviews }, reportIndex) => {
           const duplicates = getReportDuplicates(manifest, equipmentId, reportName);
-          const matchedReviews = getNetaReviewsForReport(reportName, reviews, manifest, equipmentId);
           const primaryStatus = matchedReviews.some((review) => review.status === "FAILED")
             ? "FAILED"
-            : matchedReviews.some(
-                  (review) => review.status === "REVIEW_REQUIRED" || review.status === "ERROR",
-                )
+            : matchedReviews.some((review) => isPendingNetaReview(review.status))
               ? "REVIEW_REQUIRED"
               : matchedReviews.some((review) => review.status === "PASSED")
                 ? "PASSED"
@@ -207,18 +346,24 @@ function NetaReportNames({
                 text: "Review data unavailable",
               };
           const evidenceReviews = matchedReviews.filter((review) => review.status !== "PASSED" || review.evidence?.length);
+          const detailReviews = editable ? matchedReviews : matchedReviews.filter((review) =>
+            review.status !== "PASSED" || review.evidence?.length || review.manual_review,
+          );
           const StatusIcon = primaryStatus === "PASSED" ? CheckCircle2 : primaryStatus === "FAILED" ? XCircle
             : primaryStatus === "REVIEW_REQUIRED" ? AlertTriangle : CircleHelp;
-          const reportKey = `${equipmentId}:${reportName}`;
-          const expanded = expandedReports.has(reportKey);
-          const hasDetails = evidenceReviews.length > 0 || editable && matchedReviews.length > 0;
+          const isRequestedReport = reviewRequest?.reportName === reportName;
+          const expanded = expandedReports.has(reportName);
+          const hasDetails = detailReviews.length > 0;
           const panelId = `${disclosureId}-${reportIndex}`;
           const gcRecord = getGcReportRecord(reportName, manifest, equipmentId);
           return (
-            <li className="min-w-0" data-review-status={primaryStatus ?? "NOT_CHECKED"} key={reportName}>
+            <li className="min-w-0" data-review-status={primaryStatus ?? "NOT_CHECKED"} key={reportName}
+              ref={isRequestedReport ? initialReportRef : undefined}>
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-2.5">
                 <div className="col-span-2 min-w-0">
                   <NetaReportChips equipmentId={equipmentId} compactNameMode={nameMode}
+                    initialReviewTarget={isRequestedReport && showRequestedCopy ? reviewRequest : undefined}
+                    onPreview={setPreview}
                     reports={[reportName]} showLinkedFileNames listAppearance showDuplicateBadge={false} className="grid-cols-1 lg:grid-cols-1" />
                   {gcRecord ? (
                     <NetaGcNameEditor
@@ -244,7 +389,7 @@ function NetaReportNames({
                   className="inline-flex items-center justify-self-end gap-1 rounded px-1 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() => setExpandedReports((current) => {
                     const next = new Set(current);
-                    if (next.has(reportKey)) next.delete(reportKey); else next.add(reportKey);
+                    if (next.has(reportName)) next.delete(reportName); else next.add(reportName);
                     return next;
                   })}>
                   <ChevronRight className={cn("h-3.5 w-3.5", expanded && "rotate-90")} aria-hidden="true" />
@@ -252,29 +397,13 @@ function NetaReportNames({
                 </button> : <span className="hidden sm:block" />}
               </div>
               {hasDetails ? <div id={panelId} hidden={!expanded} className="space-y-3 border-t bg-muted/20 px-4 py-3">
-                {editable && matchedReviews.map((review) => (
-                  <label className="flex flex-wrap items-center gap-2 text-xs" key={review.file}>
-                    <span className="font-medium">Review result</span>
-                    {matchedReviews.length > 1 ? <span className="min-w-0 break-all text-muted-foreground">{review.file}</span> : null}
-                    <select aria-label={`Review result for ${reportName}`}
-                      className="h-8 rounded-md border bg-background px-2 font-semibold outline-none focus:ring-2 focus:ring-ring"
-                      disabled={savingFile !== null}
-                      onChange={(event) => void handleStatusChange(review.file, event.target.value as "PASSED" | "FAILED")}
-                      value={review.status === "PASSED" || review.status === "FAILED" ? review.status : ""}>
-                      <option disabled value="">Review required</option>
-                      <option value="PASSED">PASS</option>
-                      <option value="FAILED">FAILED</option>
-                    </select>
-                  </label>
-                ))}
-                {evidenceReviews.map((review) => (
-                  <div className={cn("text-xs leading-relaxed", tone.label)} key={review.file}>
-                    {matchedReviews.length > 1 ? <div className="break-all font-medium">{review.file}</div> : null}
-                    {review.evidence?.length ? review.evidence.map((line, index) => (
-                      <p className="mt-1 whitespace-pre-wrap break-words" key={index}>{line}</p>
-                    )) : <p>No evidence provided in the check results.</p>}
-                  </div>
-                ))}
+                {detailReviews.map((review) => {
+                  const inPreview = preview?.displayName === reportName && previewReview === review;
+                  return <PdfReviewDetails key={review.file} review={review} reportName={reportName}
+                    showFile={matchedReviews.length > 1} editable={editable} onReviewUpdated={onReviewUpdated}
+                    previewPanel={inPreview ? previewPanel : null}
+                    onNext={continueReview} />;
+                })}
               </div> : null}
             </li>
           );
@@ -282,18 +411,33 @@ function NetaReportNames({
       </ResizableNetaReportList> : (
         <div className="mt-2 text-sm text-muted-foreground">--</div>
       )}
-      {saveError ? (
-        <div className="mt-2 rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-800">
-          {saveError}
-        </div>
-      ) : null}
-    </div>
+      <ReportPreviewModal preview={preview} onClose={() => setPreview(null)}
+        sidebar={previewReview || reviewedCopy ? (
+          <div className="space-y-3">
+            <div>
+              <h3 className="text-sm font-semibold">PDF review</h3>
+              <p className="break-words text-xs text-muted-foreground">{equipmentId}</p>
+            </div>
+            {previewReview ? <div ref={setPreviewPanel} /> : preview && reviewedCopy ? (
+              <Button className="h-8 px-3 text-xs" type="button" variant="outline"
+                onClick={() => openReview({ reportName: preview.displayName, file: reviewedCopy.file })}>
+                Open PDF for review
+              </Button>
+            ) : null}
+          </div>
+        ) : undefined} />
+    </section>
   );
 }
 
 export function EquipmentDetailDrawer({
   cableIndex = null,
   equipment,
+  cxalloyEvidenceAt,
+  initialReviewTarget,
+  getNextEquipmentReviewAction,
+  onReviewPassFilesChange,
+  reviewPassFiles,
   associatedRows,
   netaReportReviews,
   netaReviewsEditable = false,
@@ -322,6 +466,7 @@ export function EquipmentDetailDrawer({
 
   function wrapTab(event: KeyboardEvent<HTMLDialogElement>) {
     if (event.key !== "Tab" || event.defaultPrevented) return;
+    if (event.target instanceof Element && event.target.closest("dialog") !== event.currentTarget) return;
 
     const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
       "a[href], button, input, select, textarea, iframe, summary, [tabindex]",
@@ -407,7 +552,7 @@ export function EquipmentDetailDrawer({
                   <Field label="Equipment Type" value={equipment.equipment_type} />
                   <Field label="PDM Name" value={pdmNames.length > 1 ? `${pdmNames.length} PDMs` : pdmNames[0]} />
                   <div className="min-w-0 rounded-md border bg-background p-3">
-                    <div className="text-xs font-medium uppercase text-muted-foreground">NETA Status</div>
+                      <div className="text-xs font-medium text-muted-foreground">NETA Completion</div>
                     <div className="mt-2">
                       <EquipmentNetaBadge equipment={equipment} />
                     </div>
@@ -424,12 +569,17 @@ export function EquipmentDetailDrawer({
             </Card>
 
             <EnergizationReadinessPanel equipment={equipment} cableIndex={cableIndex} />
-            <div className={`grid min-w-0 items-start gap-4 ${trackingRequired ? "lg:grid-cols-2" : ""}`} aria-label="Equipment test evidence">
-              {trackingRequired ? <Card className="min-w-0">
+            <div className={`grid min-w-0 items-start gap-4 ${trackingRequired || initialReviewTarget ? "lg:grid-cols-2" : ""}`} aria-label="Equipment test evidence">
+              {trackingRequired || initialReviewTarget ? <Card className="min-w-0">
                 <CardContent className="space-y-4 p-4">
                   <NetaReportNames
+                    key={equipment.row_id}
                     equipmentId={equipment.equipment_id}
                     editable={netaReviewsEditable}
+                    initialReviewTarget={initialReviewTarget}
+                    getNextEquipmentReviewAction={getNextEquipmentReviewAction}
+                    onReviewPassFilesChange={onReviewPassFilesChange}
+                    reviewPassFiles={reviewPassFiles}
                     onReviewUpdated={onNetaReportReviewUpdated}
                     onReportsChanged={onNetaReportsChanged}
                     reviews={netaReportReviews}
@@ -440,7 +590,9 @@ export function EquipmentDetailDrawer({
                   <EquipmentCableAtpEvidence equipment={equipment} />
                   <NetaDuplicatePanel key={equipment.equipment_id} equipmentId={equipment.equipment_id} />
                   <NetaVersionReview key={`versions-${equipment.equipment_id}`} equipmentId={equipment.equipment_id} />
-                  {equipment.cxalloy_upload_status ? <CxalloyReportUploadPanel equipment={equipment} /> : null}
+                  {equipment.cxalloy_upload_status || equipment.cxalloy_reports != null ? (
+                    <CxalloyReportUploadPanel equipment={equipment} evidenceAt={cxalloyEvidenceAt} />
+                  ) : null}
                 </CardContent>
               </Card> : null}
               <Card className="min-w-0">

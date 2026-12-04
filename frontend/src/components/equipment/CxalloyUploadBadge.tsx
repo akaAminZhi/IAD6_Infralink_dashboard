@@ -1,6 +1,21 @@
 import { formatNumber } from "../../utils/formatters";
+import type { CxalloyReportFileStatus } from "../../types/data";
 import type { FlattenedEquipmentRow } from "../../utils/equipmentUtils";
 import { StatusBadge } from "../common/StatusBadge";
+
+type FileStatus = CxalloyReportFileStatus["upload_status"];
+
+const uploadStatuses = {
+  uploaded: { label: "Uploaded", tone: "success" },
+  pending: { label: "Pending upload", tone: "warning" },
+  review_required: { label: "Upload not verified", tone: "warning" },
+  missing_pdf: { label: "Missing local PDF", tone: "danger" },
+} as const satisfies Record<FileStatus, { label: string; tone: "success" | "warning" | "danger" }>;
+
+export function CxalloyFileStatusBadge({ status }: { status: FileStatus }) {
+  const { label, tone } = uploadStatuses[status];
+  return <StatusBadge tone={tone}>{label}</StatusBadge>;
+}
 
 export function CxalloyUploadBadge({ equipment }: { equipment: FlattenedEquipmentRow }) {
   const reports = equipment.cxalloy_reports;
@@ -9,26 +24,20 @@ export function CxalloyUploadBadge({ equipment }: { equipment: FlattenedEquipmen
       return <span className="text-muted-foreground">No report files</span>;
     }
 
-    const statuses = [
-      { status: "uploaded", label: "Uploaded", tone: "success" },
-      { status: "pending", label: "Pending", tone: "warning" },
-      { status: "review_required", label: "Review required", tone: "warning" },
-      { status: "missing_pdf", label: "Missing local PDF", tone: "danger" },
-    ] as const;
-
     return (
-      <div className="flex flex-col items-start gap-1">
-        {statuses.map(({ status, label, tone }) => {
+      <div className="space-y-2">
+        {(Object.keys(uploadStatuses) as FileStatus[]).map((status) => {
           const matching = reports.filter((report) => report.upload_status === status);
           if (matching.length === 0) return null;
           const equipmentCount = matching.filter((report) => report.report_kind === "equipment").length;
           const cableCount = matching.length - equipmentCount;
           return (
-            <span key={status} title={`${label}: ${formatNumber(equipmentCount)} equipment reports, ${formatNumber(cableCount)} cable reports`}>
-              <StatusBadge tone={tone}>
-                {`${label} · ${formatNumber(matching.length)} ${matching.length === 1 ? "file" : "files"}`}
-              </StatusBadge>
-            </span>
+            <div className="space-y-0.5" key={status}>
+              <CxalloyFileStatusBadge status={status} />
+              <div className="text-xs text-muted-foreground">
+                {formatNumber(equipmentCount)} equipment, {formatNumber(cableCount)} cable
+              </div>
+            </div>
           );
         })}
       </div>
@@ -36,14 +45,8 @@ export function CxalloyUploadBadge({ equipment }: { equipment: FlattenedEquipmen
   }
 
   // Legacy manifests have no per-file evidence for a pending count.
-  if (equipment.cxalloy_upload_status === "uploaded") {
-    return <StatusBadge tone="success">Uploaded</StatusBadge>;
-  }
-  if (equipment.cxalloy_upload_status === "missing_pdf") {
-    return <StatusBadge tone="danger">Missing local PDF</StatusBadge>;
-  }
-  if (equipment.cxalloy_upload_status === "pending") {
-    return <StatusBadge tone="warning">Pending</StatusBadge>;
+  if (equipment.cxalloy_upload_status) {
+    return <CxalloyFileStatusBadge status={equipment.cxalloy_upload_status} />;
   }
 
   return <span className="text-muted-foreground">--</span>;

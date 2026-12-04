@@ -22,6 +22,26 @@ files remain viewable during an unsuccessful promotion and their presence is
 independent of NETA/EPS completion and readiness. Reload after reindexing to
 see the latest paths when temporary files are cleaned up.
 
+## NETA PDF review decisions
+
+In Equipment, **NETA Review Required** and **Failed NETA Reports** can include
+the same equipment when different PDFs have different results. The table
+shows the two PDF counts beside the equipment ID. **Review next PDF** opens
+the first pending report in report order. Press Escape to close the preview
+and return to that report's evidence in the drawer.
+
+Metric cards add or remove their own filter, keeping the current searches
+and advanced filters. **Reset** clears the combined scope.
+
+Authorized local operators can choose **PASS** or **FAILED** and select
+**Save review decision** while the PDF and its evidence are open. The recorded
+result and time appear in the preview. **Next pending PDF** first opens another
+available report for the same equipment, then moves to another equipment item
+in the current filtered results. You can advance before saving. The skipped PDF
+stays pending and can be reviewed when you start another pass from the table.
+If saving fails, the selection stays available for another attempt. Published
+review results are read only.
+
 ## NETA duplicate report review
 
 Use the Equipment filters **All duplicate alerts**, **Possible duplicates**
@@ -67,8 +87,10 @@ not merge report names itself.
 
 Refresh from local evidence with `python scripts/etl/build_cxalloy_report_status.py`
 or the standard ETL. Equipment details show equipment and cable reports separately.
-The Equipment table counts eligible PDFs by uploaded, pending, review-required
-or missing-local status. Hover over a count to see its equipment/cable split.
+The Equipment table shows equipment and cable file counts by upload status.
+**Upload not verified** means the available upload evidence could not verify
+the current PDF. The detail drawer shows the evidence snapshot time when
+the status manifest provides it.
 Supporting images and legacy PDFs derived from them are excluded. Cable PDFs use
 LV/MV metadata from the GC rename manifest, including shared PDFs and filenames
 without a cable prefix. Legacy package-only records show status without file counts.

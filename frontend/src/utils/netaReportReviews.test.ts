@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import type { NetaReportReviewsResponse } from "../types/automation";
 import type { NetaReportManifest } from "../types/data";
+import { getNetaReviewReportLink } from "./netaReports";
 import {
-  getEquipmentNetaReviewState,
+  getEquipmentNetaReviewSummary,
   getNetaReviewsForReport,
 } from "./netaReportReviews";
 
@@ -65,8 +66,8 @@ describe("netaReportReviews", () => {
     const name = "IAD06-UTILITY6-02 - NETA Test Report-28.pdf";
     expect(getNetaReviewsForReport(name, utilityReviews, utilityManifest, "IAD06-UTILITY6-02"))
       .toEqual([utilityReviews.reports[1]]);
-    expect(getEquipmentNetaReviewState(name, utilityReviews, utilityManifest, "IAD06-UTILITY6-02"))
-      .toBe("passed");
+    expect(getEquipmentNetaReviewSummary(name, utilityReviews, utilityManifest, "IAD06-UTILITY6-02"))
+      .toEqual({ pendingCount: 0, failedCount: 0, nextPendingReport: null });
     expect(getNetaReviewsForReport(sharedName, utilityReviews, utilityManifest, "IAD06-UTILITY6-01"))
       .toEqual([utilityReviews.reports[0]]);
     expect(getNetaReviewsForReport(sharedName, utilityReviews, utilityManifest)).toEqual([]);
@@ -105,13 +106,13 @@ describe("netaReportReviews", () => {
 
   it("rebuilds review indexes when a saved result replaces the response", () => {
     const name = "IAD06-EQ-1 - NETA Test Report-01.pdf";
-    expect(getEquipmentNetaReviewState(name, reviews, manifest)).toBe("failed");
+    expect(getEquipmentNetaReviewSummary(name, reviews, manifest).failedCount).toBe(1);
     const updated: NetaReportReviewsResponse = {
       ...reviews,
       reports: reviews.reports.map((report) => ({ ...report, status: "PASSED", is_passed: true })),
     };
-    expect(getEquipmentNetaReviewState(name, updated, manifest)).toBe("passed");
-    expect(getEquipmentNetaReviewState(name, reviews, manifest)).toBe("failed");
+    expect(getEquipmentNetaReviewSummary(name, updated, manifest).failedCount).toBe(0);
+    expect(getEquipmentNetaReviewSummary(name, reviews, manifest).failedCount).toBe(1);
   });
   it("matches original report names to GC review result paths", () => {
     expect(
@@ -123,20 +124,29 @@ describe("netaReportReviews", () => {
     ).toEqual([reviews.reports[0]]);
   });
 
-  it("prioritizes failed over review-required and passed states", () => {
+  it("counts mixed results independently and deduplicates aliases of the same PDF", () => {
+    const pendingName = "IAD06-EQ-2 - NETA Test Report-01.pdf";
     expect(
-      getEquipmentNetaReviewState(
-        "IAD06-EQ-1 - NETA Test Report-01.pdf; IAD06-EQ-2 - NETA Test Report-01.pdf",
+      getEquipmentNetaReviewSummary(
+        `IAD06-EQ-1 - NETA Test Report-01.pdf; ${pendingName}; IAD06-EQ-2.pdf`,
         reviews,
         manifest,
       ),
-    ).toBe("failed");
-    expect(
-      getEquipmentNetaReviewState(
-        "IAD06-EQ-2 - NETA Test Report-01.pdf",
-        reviews,
-        manifest,
-      ),
-    ).toBe("review_required");
+    ).toEqual({
+      failedCount: 1,
+      pendingCount: 1,
+      nextPendingReport: { reportName: pendingName, file: reviews.reports[1].file },
+    });
+  });
+
+  it("selects the reviewed GC copy when Original and GC share a relative path", () => {
+    const reportName = "Report.pdf";
+    const file = "IAD06-EQ-1/Report.pdf";
+    const copies: NetaReportManifest = { records: [
+      { source_key: "downloaded", report_name: reportName, relative_path: file, url: "/neta-reports/report.pdf" },
+      { source_key: "gc", report_name: reportName, relative_path: file, url: "/neta-reports-gc/report.pdf" },
+    ] };
+    expect(getNetaReviewReportLink(reportName, file, copies)?.url).toBe("/neta-reports-gc/report.pdf");
+    expect(getNetaReviewReportLink(reportName, "Another-equipment/Report.pdf", copies)).toBeNull();
   });
 });

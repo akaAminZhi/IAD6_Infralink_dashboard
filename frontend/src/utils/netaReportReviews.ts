@@ -4,8 +4,18 @@ import type {
 } from "../types/automation";
 import type { NetaReportFileRecord, NetaReportManifest } from "../types/data";
 import { getNetaReportNames } from "./equipmentUtils";
+import { getNetaReviewReportLink } from "./netaReports";
 
-export type EquipmentNetaReviewState = "passed" | "failed" | "review_required";
+export interface NetaReviewTarget {
+  reportName: string;
+  file: string;
+}
+
+export interface EquipmentNetaReviewSummary {
+  failedCount: number;
+  pendingCount: number;
+  nextPendingReport: NetaReviewTarget | null;
+}
 
 const manifestIndexes = new WeakMap<NetaReportManifest, Map<string, Set<NetaReportFileRecord>>>();
 const reviewIndexes = new WeakMap<NetaReportReviewsResponse, Map<string, Set<number>>>();
@@ -116,37 +126,52 @@ export function getNetaReviewsForReport(
   return [...positions].sort((a, b) => a - b).map((position) => reviews.reports[position]);
 }
 
-export function getNetaReviewsForEquipment(
-  reportValue: string | null | undefined,
-  reviews: NetaReportReviewsResponse | null,
-  manifest: NetaReportManifest | null,
-  equipmentId?: string | null,
-): NetaReportReview[] {
-  const seen = new Set<string>();
-  return getNetaReportNames(reportValue).flatMap((reportName) =>
-    getNetaReviewsForReport(reportName, reviews, manifest, equipmentId).filter((review) => {
-      const key = normalizeReportKey(review.file);
-      if (seen.has(key)) {
-        return false;
-      }
-      seen.add(key);
-      return true;
-    }),
-  );
+export function isPendingNetaReview(status: NetaReportReview["status"]): boolean {
+  return status === "REVIEW_REQUIRED" || status === "ERROR";
 }
 
-export function getEquipmentNetaReviewState(
+export function findNextNetaReviewWithPdf(
   reportValue: string | null | undefined,
   reviews: NetaReportReviewsResponse | null,
   manifest: NetaReportManifest | null,
   equipmentId?: string | null,
-): EquipmentNetaReviewState | null {
-  const matched = getNetaReviewsForEquipment(reportValue, reviews, manifest, equipmentId);
-  if (matched.some((review) => review.status === "FAILED")) {
-    return "failed";
+  excludedFiles?: ReadonlySet<string>,
+): NetaReviewTarget | undefined {
+  for (const reportName of getNetaReportNames(reportValue)) {
+    const review = getNetaReviewsForReport(reportName, reviews, manifest, equipmentId).find((candidate) =>
+      !excludedFiles?.has(candidate.file) && isPendingNetaReview(candidate.status) &&
+      getNetaReviewReportLink(reportName, candidate.file, manifest, equipmentId),
+    );
+    if (review) return { reportName, file: review.file };
   }
-  if (matched.some((review) => review.status === "REVIEW_REQUIRED" || review.status === "ERROR")) {
-    return "review_required";
+  return undefined;
+}
+
+export function getEquipmentNetaReviewSummary(
+  reportValue: string | null | undefined,
+  reviews: NetaReportReviewsResponse | null,
+  manifest: NetaReportManifest | null,
+  equipmentId?: string | null,
+): EquipmentNetaReviewSummary {
+  const summary: EquipmentNetaReviewSummary = {
+    failedCount: 0,
+    pendingCount: 0,
+    nextPendingReport: null,
+  };
+  if (!reviews?.reports.length) return summary;
+
+  const seen = new Set<string>();
+  for (const reportName of getNetaReportNames(reportValue)) {
+    for (const review of getNetaReviewsForReport(reportName, reviews, manifest, equipmentId)) {
+      const key = normalizeReportKey(review.file);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (review.status === "FAILED") summary.failedCount++;
+      if (isPendingNetaReview(review.status)) {
+        summary.pendingCount++;
+        summary.nextPendingReport ??= { reportName, file: review.file };
+      }
+    }
   }
-  return matched.some((review) => review.status === "PASSED") ? "passed" : null;
+  return summary;
 }

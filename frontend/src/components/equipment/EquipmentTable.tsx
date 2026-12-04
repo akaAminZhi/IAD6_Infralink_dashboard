@@ -21,6 +21,7 @@ import {
   type FlattenedEquipmentRow,
 } from "../../utils/equipmentUtils";
 import { hasGcNetaReportLinks } from "../../utils/netaReports";
+import type { EquipmentNetaReviewSummary, NetaReviewTarget } from "../../utils/netaReportReviews";
 import { equipmentSearchPriority } from "../../utils/searchUtils";
 import { EmptyState } from "../common/EmptyState";
 import { NetaReportChips } from "../common/NetaReportChips";
@@ -40,7 +41,8 @@ interface EquipmentTableProps {
   cableIndex?: ConnectedCableIndex | null;
   rows: FlattenedEquipmentRow[];
   selectedRowId: string | null;
-  onSelectEquipment: (row: FlattenedEquipmentRow) => void;
+  onSelectEquipment: (row: FlattenedEquipmentRow, reviewTarget?: NetaReviewTarget) => void;
+  reviewSummaries: ReadonlyMap<string, EquipmentNetaReviewSummary>;
   prioritizeEquipment?: boolean;
 }
 
@@ -126,7 +128,7 @@ function SortableHeader({
   );
 }
 
-export function EquipmentTable({ rows, selectedRowId, onSelectEquipment, prioritizeEquipment = false, cableIndex = null }: EquipmentTableProps) {
+export function EquipmentTable({ rows, selectedRowId, onSelectEquipment, reviewSummaries, prioritizeEquipment = false, cableIndex = null }: EquipmentTableProps) {
   const [sorting, setSorting] = useState<SortingState>([
     { id: "openCases", desc: true },
   ]);
@@ -164,19 +166,49 @@ export function EquipmentTable({ rows, selectedRowId, onSelectEquipment, priorit
       {
         accessorKey: "display_equipment_id",
         header: "Equipment ID",
-        cell: ({ row }) => (
-          <button
-            className="equipment-id-button"
-            onClick={(event) => {
-              event.stopPropagation();
-              event.currentTarget.focus({ preventScroll: true });
-              onSelectEquipment(row.original);
-            }}
-            type="button"
-          >
-            {row.original.display_equipment_id}
-          </button>
-        ),
+        cell: ({ row }) => {
+          const equipment = row.original;
+          const summary = reviewSummaries.get(equipment.row_id);
+          const nextReport = summary?.nextPendingReport;
+          return (
+            <div className="space-y-2">
+              <button
+                className="equipment-id-button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  event.currentTarget.focus({ preventScroll: true });
+                  onSelectEquipment(equipment);
+                }}
+                type="button"
+              >
+                {equipment.display_equipment_id}
+              </button>
+              {summary && (summary.pendingCount > 0 || summary.failedCount > 0) ? (
+                <div aria-label="PDF review result" className="space-y-1" role="group">
+                  <div className="text-xs font-medium text-muted-foreground">PDF review result</div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <StatusBadge tone={summary.pendingCount ? "warning" : "muted"}>
+                      {`${formatNumber(summary.pendingCount)} pending`}
+                    </StatusBadge>
+                    <StatusBadge tone={summary.failedCount ? "danger" : "muted"}>
+                      {`${formatNumber(summary.failedCount)} failed`}
+                    </StatusBadge>
+                  </div>
+                </div>
+              ) : null}
+              {nextReport ? (
+                <Button className="h-8 max-w-full px-2 text-xs" variant="outline" type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    event.currentTarget.focus({ preventScroll: true });
+                    onSelectEquipment(equipment, nextReport);
+                  }}>
+                  Review next PDF
+                </Button>
+              ) : null}
+            </div>
+          );
+        },
       },
       {
         accessorKey: "pdm_name",
@@ -262,12 +294,12 @@ export function EquipmentTable({ rows, selectedRowId, onSelectEquipment, priorit
       },
       {
         id: "neta",
-        header: "NETA",
+        header: "NETA Completion",
         cell: ({ row }) => <EquipmentNetaBadge equipment={row.original} />,
       },
       {
         id: "cxalloyUpload",
-        header: "CxAlloy Report",
+        header: "CxAlloy Upload Verification",
         accessorFn: (row) => row.cxalloy_upload_status ?? "not_applicable",
         cell: ({ row }) => <CxalloyUploadBadge equipment={row.original} />,
       },
@@ -294,7 +326,7 @@ export function EquipmentTable({ rows, selectedRowId, onSelectEquipment, priorit
         enableSorting: false,
       },
     ],
-    [expandedReportModes, onSelectEquipment, netaReportManifest, cableIndex],
+    [expandedReportModes, onSelectEquipment, netaReportManifest, cableIndex, reviewSummaries],
   );
 
   const table = useReactTable({
@@ -325,7 +357,7 @@ export function EquipmentTable({ rows, selectedRowId, onSelectEquipment, priorit
         <div>
           <CardTitle>Equipment Lookup Table</CardTitle>
           <CardDescription>
-            Select an equipment row to inspect connected cables, energization readiness, NETA status, and cases.
+            Open equipment details or go directly to the next PDF awaiting review.
           </CardDescription>
         </div>
         <StatusBadge tone="muted">
@@ -345,7 +377,7 @@ export function EquipmentTable({ rows, selectedRowId, onSelectEquipment, priorit
             <div aria-label="Equipment results" className="equipment-table-scroll" onFocus={revealTableFocus} role="region" tabIndex={0}>
             <table className="w-full min-w-[1420px] text-left text-sm">
               <caption className="sr-only">Equipment, PDM associations, test reports and open cases. Select an equipment ID to open its details.</caption>
-              <thead className="border-b text-xs uppercase text-muted-foreground">
+              <thead className="border-b text-xs text-muted-foreground">
                 {table.getHeaderGroups().map((headerGroup) => (
                   <tr key={headerGroup.id}>
                     {headerGroup.headers.map((header) => (

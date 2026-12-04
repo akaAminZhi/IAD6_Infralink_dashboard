@@ -1,17 +1,11 @@
 import { useNetaReportManifest } from "../../contexts/NetaReportManifestContext";
 import type { CxalloyReportFileStatus } from "../../types/data";
 import type { FlattenedEquipmentRow } from "../../utils/equipmentUtils";
+import { formatDateTime, formatNumber } from "../../utils/formatters";
 import { NetaReportChips } from "../common/NetaReportChips";
-import { StatusBadge } from "../common/StatusBadge";
+import { CxalloyFileStatusBadge } from "./CxalloyUploadBadge";
 
 type FileStatus = CxalloyReportFileStatus["upload_status"];
-
-function UploadStatus({ status }: { status: FileStatus }) {
-  if (status === "uploaded") return <StatusBadge tone="success">Uploaded</StatusBadge>;
-  if (status === "missing_pdf") return <StatusBadge tone="danger">Missing local PDF</StatusBadge>;
-  if (status === "review_required") return <StatusBadge tone="warning">Review required</StatusBadge>;
-  return <StatusBadge tone="warning">Pending</StatusBadge>;
-}
 
 function equipmentStatus(reports: CxalloyReportFileStatus[]): FileStatus {
   if (reports.some((report) => report.upload_status === "missing_pdf")) return "missing_pdf";
@@ -30,14 +24,17 @@ function ReportList({ reports, equipmentId }: { reports: CxalloyReportFileStatus
                 compactNameMode="gc" showLinkedFileNames listAppearance showDuplicateBadge={false} />
             )}
           </div>
-          <span className="shrink-0"><UploadStatus status={report.upload_status} /></span>
+          <span className="shrink-0"><CxalloyFileStatusBadge status={report.upload_status} /></span>
         </li>
       ))}
     </ul>
   );
 }
 
-export function CxalloyReportUploadPanel({ equipment }: { equipment: FlattenedEquipmentRow }) {
+export function CxalloyReportUploadPanel({ equipment, evidenceAt }: {
+  equipment: FlattenedEquipmentRow;
+  evidenceAt?: string | null;
+}) {
   const reports = equipment.cxalloy_reports;
   const equipmentReports = reports?.filter((report) => report.report_kind === "equipment") ?? [];
   const cableReports = reports?.filter((report) => report.report_kind === "cable") ?? [];
@@ -50,12 +47,15 @@ export function CxalloyReportUploadPanel({ equipment }: { equipment: FlattenedEq
     .includes(equipment.cxalloy_last_attempt_status?.trim().toLowerCase() ?? "");
 
   return (
-    <section aria-label="CxAlloy Report Upload" className="space-y-3 border-t pt-4">
+    <section aria-label="CxAlloy Upload Verification" className="space-y-3 border-t pt-4">
       <div>
-        <div className="text-xs font-medium uppercase text-muted-foreground">CxAlloy Report Upload</div>
+        <h3 className="text-sm font-semibold">CxAlloy Upload Verification</h3>
         <p className="mt-1 text-sm text-muted-foreground">
           Upload status for downloaded reports. Equipment and cable reports are tracked separately.
         </p>
+        {evidenceAt ? <p className="mt-1 text-xs text-muted-foreground">
+          Evidence snapshot <time dateTime={evidenceAt}>{formatDateTime(evidenceAt)}</time>
+        </p> : null}
       </div>
       {pendingRenames.length > 0 ? (
         <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
@@ -69,8 +69,11 @@ export function CxalloyReportUploadPanel({ equipment }: { equipment: FlattenedEq
         <>
           <section aria-label="Equipment Reports" className="space-y-3 rounded-md border bg-muted/20 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-sm font-medium">Equipment Reports</h4>
-              {equipmentReports.length > 0 ? <UploadStatus status={status} /> : null}
+              <div className="flex items-baseline gap-2">
+                <h4 className="text-sm font-medium">Equipment Reports</h4>
+                <span className="text-xs text-muted-foreground">{formatNumber(equipmentReports.length)} {equipmentReports.length === 1 ? "file" : "files"}</span>
+              </div>
+              {equipmentReports.length > 0 ? <CxalloyFileStatusBadge status={status} /> : null}
             </div>
             {equipmentReports.length > 0 ? (
               <details key={`${equipment.row_id}-${status}`} open={status !== "uploaded"}>
@@ -80,7 +83,10 @@ export function CxalloyReportUploadPanel({ equipment }: { equipment: FlattenedEq
             ) : <p className="text-xs text-muted-foreground">No downloaded equipment reports.</p>}
           </section>
           <section aria-label="Cable Reports" className="space-y-3 rounded-md border bg-muted/20 p-3">
-            <h4 className="text-sm font-medium">Cable Reports</h4>
+            <div className="flex items-baseline gap-2">
+              <h4 className="text-sm font-medium">Cable Reports</h4>
+              <span className="text-xs text-muted-foreground">{formatNumber(cableReports.length)} {cableReports.length === 1 ? "file" : "files"}</span>
+            </div>
             <p className="text-xs text-muted-foreground">Only downloaded cable reports are listed; this does not indicate that all cable reports are available.</p>
             {cableReports.length > 0 ? <ReportList reports={cableReports} equipmentId={equipment.equipment_id} /> : (
               <p className="text-xs text-muted-foreground">No downloaded cable reports.</p>
@@ -89,7 +95,7 @@ export function CxalloyReportUploadPanel({ equipment }: { equipment: FlattenedEq
         </>
       )}
       {reports?.some((report) => report.upload_status === "review_required") ? (
-        <p className="text-xs text-amber-800">Review required: a report's current contents could not be verified against successful upload records.</p>
+        <p className="text-xs text-amber-800">Upload not verified. The upload records do not verify the current PDF.</p>
       ) : null}
       {equipment.cxalloy_last_attempt_error && !lastAttemptSucceeded ? (
         <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">

@@ -1,3 +1,5 @@
+/* Hallmark v2.0.0 | built: the project | redesign: focused workflow | shape: app screen | genre: modern-minimal | theme: existing dashboard */
+/* Critique: keeping the review action in the pinned equipment column makes it reachable without horizontal scrolling. */
 .equipment-page {
   --equipment-blue: #204778;
   --equipment-line: #d7e0e9;

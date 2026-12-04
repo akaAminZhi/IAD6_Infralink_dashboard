@@ -19,10 +19,8 @@ describe("CxalloyUploadBadge", () => {
       { report_name: "cable-2.pdf", report_kind: "cable", upload_status: "uploaded" },
       { report_name: "cable-3.pdf", report_kind: "cable", upload_status: "pending" },
     ])} />);
-    expect(screen.getByText("Uploaded · 3 files")).toBeInTheDocument();
-    expect(screen.getByText("Pending · 1 file")).toBeInTheDocument();
-    expect(screen.queryByText("Pending · 4 files")).not.toBeInTheDocument();
-    expect(screen.getByTitle("Pending: 0 equipment reports, 1 cable reports")).toBeInTheDocument();
+    expect(screen.getByText("Uploaded").parentElement).toHaveTextContent("1 equipment, 2 cable");
+    expect(screen.getByText("Pending upload").parentElement).toHaveTextContent("0 equipment, 1 cable");
   });
 
   it("retains uploaded evidence alongside missing PDFs and reports requiring review", () => {
@@ -31,9 +29,9 @@ describe("CxalloyUploadBadge", () => {
       { report_name: "changed.pdf", report_kind: "cable", upload_status: "review_required" },
       { report_name: "missing.pdf", report_kind: "cable", upload_status: "missing_pdf" },
     ], "missing_pdf")} />);
-    expect(screen.getByText("Uploaded · 1 file")).toBeInTheDocument();
-    expect(screen.getByText("Review required · 1 file")).toBeInTheDocument();
-    expect(screen.getByText("Missing local PDF · 1 file")).toBeInTheDocument();
+    expect(screen.getByText("Uploaded").parentElement).toHaveTextContent("1 equipment, 0 cable");
+    expect(screen.getByText("Upload not verified").parentElement).toHaveTextContent("0 equipment, 1 cable");
+    expect(screen.getByText("Missing local PDF").parentElement).toHaveTextContent("0 equipment, 1 cable");
     expect(screen.queryByText(/Pending/)).not.toBeInTheDocument();
   });
 
@@ -41,7 +39,7 @@ describe("CxalloyUploadBadge", () => {
     render(<CxalloyUploadBadge equipment={equipment([
       { report_name: "equipment.pdf", report_kind: "equipment", upload_status: "uploaded" },
     ])} />);
-    expect(screen.getByText("Uploaded · 1 file")).toBeInTheDocument();
+    expect(screen.getByText("Uploaded")).toBeInTheDocument();
     expect(screen.queryByText(/Pending/)).not.toBeInTheDocument();
   });
 

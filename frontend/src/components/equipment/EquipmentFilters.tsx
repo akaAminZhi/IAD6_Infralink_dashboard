@@ -68,6 +68,7 @@ export interface EquipmentFiltersState {
   openCasesOnly: boolean;
   missingIssueImagesOnly: boolean;
   missingNetaReportOnly: boolean;
+  netaCompleteWithReportOnly: boolean;
   newNetaCompleteOnly: boolean;
   cxalloyPendingOnly: boolean;
   netaReportFailedOnly: boolean;
@@ -169,6 +170,7 @@ export function EquipmentFilters({
     filters.openCasesOnly,
     filters.missingIssueImagesOnly,
     filters.missingNetaReportOnly,
+    filters.netaCompleteWithReportOnly,
     filters.newNetaCompleteOnly,
     filters.cxalloyPendingOnly,
     filters.netaReportFailedOnly,
@@ -184,12 +186,13 @@ export function EquipmentFilters({
     equipmentType: "Equipment type",
     status: "Status",
     parent: "Parent",
-    neta: "NETA",
+    neta: "NETA completion",
     feederTested: "Feeder tested",
     cable: "Cable",
     openCasesOnly: "Open cases",
     missingIssueImagesOnly: "Missing issue images",
     missingNetaReportOnly: "Missing NETA report",
+    netaCompleteWithReportOnly: "NETA complete with report",
     newNetaCompleteOnly: "Added in 7 days",
     cxalloyPendingOnly: "Pending CxAlloy upload",
     netaReportFailedOnly: "Failed NETA reports",

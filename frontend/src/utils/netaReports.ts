@@ -69,6 +69,28 @@ export function getNetaReportLinks(
   return resolveNetaReportLinks(reportName, manifest, equipmentId).map(({ link }) => link);
 }
 
+export function getNetaReviewReportLink(
+  reportName: string,
+  reviewFile: string,
+  manifest: NetaReportManifest | null,
+  equipmentId?: string | null,
+): NetaReportLink | null {
+  const candidates = resolveNetaReportLinks(reportName, manifest, equipmentId);
+  const file = reviewFile.trim().replace(/\\/g, "/").toLowerCase();
+  const exact = candidates.filter(({ record }) =>
+    record.relative_path?.trim().replace(/\\/g, "/").toLowerCase() === file,
+  );
+
+  const basename = file.split("/").pop();
+  const matches = exact.length ? exact : candidates.filter(({ link, record }) =>
+    link.fileName.toLowerCase() === basename && (!file.includes("/") || !record.relative_path),
+  );
+  // Review paths are relative to the GC reports directory.
+  const gcCopies = matches.filter(({ link }) => link.sourceKey === "gc");
+  const eligible = gcCopies.length ? gcCopies : matches;
+  return eligible.length === 1 ? eligible[0].link : null;
+}
+
 /** The GC copy behind a JC2 report name, using the same ownership rules as its link. */
 export function getGcReportRecord(
   reportName: string,

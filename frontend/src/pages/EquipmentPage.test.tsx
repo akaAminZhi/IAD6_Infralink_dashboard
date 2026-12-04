@@ -11,6 +11,7 @@ import { CxalloyEquipmentLinksProvider } from "../contexts/CxalloyEquipmentLinks
 import { makeDashboardData, makeLayoutCable, makeLayoutManifest } from "../test/fixtures";
 import { duplicateManifest, makeDuplicate } from "../test/netaDuplicateFixtures";
 import type { KprSummary } from "../types/data";
+import type { NetaReportReviewsResponse } from "../types/automation";
 import type { NetaPositionEquipment } from "../types/netaPositions";
 import * as positionCheck from "../utils/loadNetaPositionCheck";
 import { EquipmentPage } from "./EquipmentPage";
@@ -313,6 +314,8 @@ describe("EquipmentPage", () => {
     expect(screen.getAllByText("Complete + Report Available")).toHaveLength(2);
     await user.click(screen.getByRole("button", { name: "Close equipment detail" }));
     await user.click(screen.getByText("Missing NETA Report").closest("button")!);
+    expect(screen.getByText("No equipment matches the current filters")).toBeInTheDocument();
+    await user.click(screen.getByText("NETA Complete With Report").closest("button")!);
     expect(screen.getByRole("cell", { name: "FDR-MISSING" })).toBeInTheDocument();
     expect(screen.queryByRole("cell", { name: cableId })).not.toBeInTheDocument();
   });
@@ -481,9 +484,8 @@ describe("EquipmentPage", () => {
     const row = equipmentCell.closest("tr");
     expect(row).not.toBeNull();
     expect(row?.textContent).toContain("0");
-    expect(within(row!).getByText("Uploaded · 1 file")).toBeInTheDocument();
-    expect(within(row!).getByText("Pending · 1 file")).toBeInTheDocument();
-    expect(within(row!).queryByText("Pending · 2 files")).not.toBeInTheDocument();
+    expect(within(row!).getByText("Uploaded").parentElement).toHaveTextContent("1 equipment, 0 cable");
+    expect(within(row!).getByText("Pending upload").parentElement).toHaveTextContent("0 equipment, 1 cable");
 
     await user.click(equipmentCell);
     expect(screen.getByText("Asset Information")).toBeInTheDocument();
@@ -658,7 +660,7 @@ describe("EquipmentPage", () => {
     expect(screen.queryByText("IAD06-EQ-REVIEW")).not.toBeInTheDocument();
 
     await user.click(failedCard!);
-    await user.click(screen.getByRole("cell", { name: "IAD06-EQ-REVIEW" }));
+    await user.click(screen.getByRole("button", { name: "IAD06-EQ-REVIEW" }));
     expect(document.querySelector('[data-review-status="REVIEW_REQUIRED"]')).not.toBeNull();
     const evidence = screen.getByRole("button", { name: "Evidence for IAD06-EQ-REVIEW - NETA Test Report-01.pdf" });
     expect(evidence).toHaveAttribute("aria-expanded", "false");
@@ -671,22 +673,24 @@ describe("EquipmentPage", () => {
     if (readOnly) {
       expect(screen.getByText("Read only")).toBeInTheDocument();
       expect(screen.queryByLabelText(
-        "Review result for IAD06-EQ-REVIEW - NETA Test Report-01.pdf",
+        "PDF review result for IAD06-EQ-REVIEW - NETA Test Report-01.pdf",
       )).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Close equipment detail" }));
       await user.click(screen.getByText("NETA Review Required").closest("button")!);
-      expect(screen.getByRole("cell", { name: "IAD06-EQ-REVIEW" })).toBeInTheDocument();
-      expect(screen.queryByRole("cell", { name: "IAD06-EQ-FAILED" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "IAD06-EQ-REVIEW" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "IAD06-EQ-FAILED" })).not.toBeInTheDocument();
       expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
       return;
     }
     await user.click(evidence);
     await user.selectOptions(
       screen.getByLabelText(
-        "Review result for IAD06-EQ-REVIEW - NETA Test Report-01.pdf",
+        "PDF review result for IAD06-EQ-REVIEW - NETA Test Report-01.pdf",
       ),
       "PASSED",
     );
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Save review decision" }));
     await waitFor(() =>
       expect(document.querySelector('[data-review-status="PASSED"]')).not.toBeNull(),
     );
@@ -698,4 +702,230 @@ describe("EquipmentPage", () => {
     fetchMock.mockRestore();
   });
 
+  it("keeps mixed results in both queues, opens the reviewed copy, and saves only on explicit retry", async () => {
+    const user = userEvent.setup();
+    const equipmentId = "IAD06-PDU6-REVIEW";
+    const failedName = "01-failed.pdf";
+    const pendingName = "02-pending.pdf";
+    const pendingCopy = "Reviewed copy.pdf";
+    const pendingFile = `${equipmentId}/${pendingCopy}`;
+    const pendingUrl = "/neta-reports-gc/02-reviewed.pdf";
+    const evidence = "Page 2: Verify breaker settings.";
+    const savedAt = "2026-12-03T18:20:00Z";
+    const snapshotAt = "2026-12-03T17:00:00Z";
+    const reviews: NetaReportReviewsResponse = {
+      total_reports: 2,
+      summary: { PASSED: 0, FAILED: 1, REVIEW_REQUIRED: 1, ERROR: 0 },
+      reports: [
+        { file: `${equipmentId}/${failedName}`, status: "FAILED", is_passed: false },
+        { file: pendingFile, status: "REVIEW_REQUIRED", is_passed: null, evidence: [evidence] },
+      ],
+    };
+    const writes: unknown[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (!String(input).endsWith("/neta-report-reviews")) return new Response(null, { status: 404 });
+      if (init?.method !== "PUT") return Response.json(reviews);
+
+      writes.push(JSON.parse(String(init.body)));
+      if (writes.length === 1) {
+        return Response.json({ detail: "Review service unavailable" }, { status: 503 });
+      }
+      return Response.json({
+        report: {
+          ...reviews.reports[1], status: "PASSED", is_passed: true,
+          manual_review: { status: "PASSED", reviewed_at: savedAt },
+        },
+      });
+    });
+    const data = makeDashboardData({
+      pdms: [{
+        pdm_name: "PDM-A",
+        equipment: [{
+          equipment_id: equipmentId,
+          equipment_type: "PDU",
+          status: "Ship to Site",
+          neta_complete: false,
+          neta_test_report: `${failedName}; ${pendingName}`,
+        }],
+      }],
+      netaReportManifest: { records: [
+        { source_key: "downloaded", equipment_id: equipmentId, report_name: failedName,
+          relative_path: `${equipmentId}/${failedName}`, url: "/neta-reports/01-failed.pdf" },
+        { source_key: "downloaded", equipment_id: equipmentId, report_name: pendingName,
+          relative_path: `${equipmentId}/${pendingName}`, url: "/neta-reports/02-original.pdf" },
+        { source_key: "gc", equipment_id: equipmentId, report_name: pendingCopy, source_report_name: pendingName,
+          relative_path: pendingFile, url: pendingUrl },
+      ] },
+      cxalloyReportStatus: { generated_at: snapshotAt, records: [{
+        equipment_id: equipmentId, upload_status: "pending", reports: [
+          { report_name: pendingName, report_kind: "equipment", upload_status: "review_required" },
+          { report_name: "Cable.pdf", report_kind: "cable", upload_status: "uploaded" },
+        ],
+      }] },
+    });
+    render(<MemoryRouter>
+      <NetaReportManifestProvider manifest={data.netaReportManifest}>
+        <EquipmentPage data={data} />
+      </NetaReportManifestProvider>
+    </MemoryRouter>);
+
+    const pending = screen.getByRole("button", { name: /NETA Review Required/ });
+    const failed = screen.getByRole("button", { name: /Failed NETA Reports/ });
+    await waitFor(() => expect(pending).toBeEnabled());
+    const search = screen.getByRole("searchbox", { name: "Equipment ID or source label" });
+    const pdm = screen.getByRole("searchbox", { name: "PDM name" });
+    await user.type(search, equipmentId);
+    await user.type(pdm, "PDM-A");
+    await user.click(screen.getByRole("button", { name: /More filters/ }));
+    const status = screen.getByRole("combobox", { name: "Status" });
+    await user.selectOptions(status, "Ship to Site");
+
+    await user.click(failed);
+    expect(screen.getByRole("button", { name: equipmentId })).toBeVisible();
+    await user.click(failed);
+    await user.click(pending);
+    expect(screen.getByRole("button", { name: equipmentId })).toBeVisible();
+    expect(search).toHaveValue(equipmentId);
+    expect(pdm).toHaveValue("PDM-A");
+    expect(status).toHaveValue("Ship to Site");
+    expect(screen.getByRole("button", { name: "Remove Status filter" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Remove NETA review required filter" })).toBeVisible();
+    const reviewCounts = screen.getByRole("group", { name: "PDF review result" });
+    expect(within(reviewCounts).getByText("1 pending")).toBeVisible();
+    expect(within(reviewCounts).getByText("1 failed")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Review next PDF" }));
+    const drawer = screen.getByRole("dialog", { name: equipmentId });
+    const preview = await screen.findByRole("dialog", { name: pendingCopy });
+    expect(within(preview).getByTitle(pendingCopy)).toHaveAttribute("src", pendingUrl);
+    expect(within(preview).getByRole("button", { name: "Close NETA report preview" })).toHaveFocus();
+
+    const resultLabel = `PDF review result for ${pendingName}`;
+    const inPreview = within(preview);
+    expect(inPreview.getByText(evidence)).toBeVisible();
+    await user.selectOptions(inPreview.getByRole("combobox", { name: resultLabel }), "PASSED");
+    expect(writes).toHaveLength(0);
+    await user.click(inPreview.getByRole("button", { name: "Save review decision" }));
+    expect(await inPreview.findByRole("alert")).toHaveTextContent("Review service unavailable");
+    expect(inPreview.getByRole("combobox", { name: resultLabel })).toHaveValue("PASSED");
+    expect(writes).toEqual([{ file: pendingFile, status: "PASSED" }]);
+    inPreview.getByRole("combobox", { name: resultLabel }).focus();
+    await user.keyboard("{Escape}");
+
+    expect(preview).not.toBeInTheDocument();
+    expect(drawer).toBeVisible();
+    const reports = within(drawer).getByRole("region", { name: "NETA test reports" });
+    const pdfLink = within(reports).getByRole("button", { name: pendingCopy });
+    expect(pdfLink).toHaveFocus();
+    expect(within(drawer).getByText(evidence)).toBeVisible();
+    expect(within(reports).getByRole("combobox", { name: resultLabel })).toHaveValue("PASSED");
+    await user.click(pdfLink);
+    const reopened = within(await screen.findByRole("dialog", { name: pendingCopy }));
+    await user.click(reopened.getByRole("button", { name: "Save review decision" }));
+    const confirmation = await reopened.findByText(/Saved result/);
+    expect(confirmation).toHaveTextContent("Passed");
+    expect(confirmation.parentElement?.querySelector("time")).toHaveAttribute("datetime", savedAt);
+    expect(writes).toHaveLength(2);
+    await user.keyboard("{Escape}");
+
+    const upload = within(drawer).getByRole("region", { name: "CxAlloy Upload Verification" });
+    expect(within(upload).getByText(/Evidence snapshot/).querySelector("time")).toHaveAttribute("datetime", snapshotAt);
+    expect(within(upload).getByRole("region", { name: "Equipment Reports" })).toHaveTextContent("1 file");
+    expect(within(upload).getByRole("region", { name: "Cable Reports" })).toHaveTextContent("1 file");
+    expect(within(upload).getAllByText("Upload not verified")).toHaveLength(2);
+
+    await user.click(within(drawer).getByRole("button", { name: "Close equipment detail" }));
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    expect(search).toHaveValue("");
+    expect(pdm).toHaveValue("");
+    expect(status).toHaveValue("");
+    expect(pending).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: equipmentId })).toBeVisible();
+  });
+
+  it("skips pending PDFs without saving or revisiting them during the same filtered review pass", async () => {
+    const user = userEvent.setup();
+    const firstEquipment = "IAD06-PDU6-01";
+    const secondEquipment = "IAD06-PDU6-02";
+    const excludedEquipment = "IAD06-PDU6-03";
+    const unavailableName = "00-unavailable.pdf";
+    const files = [
+      { owner: firstEquipment, name: "01-first.pdf" },
+      { owner: firstEquipment, name: "02-same-equipment.pdf" },
+      { owner: secondEquipment, name: "03-next-equipment.pdf" },
+      { owner: excludedEquipment, name: "04-excluded.pdf" },
+      { owner: secondEquipment, name: unavailableName },
+    ];
+    const reviews: NetaReportReviewsResponse = {
+      total_reports: files.length,
+      summary: { PASSED: 0, FAILED: 0, REVIEW_REQUIRED: files.length, ERROR: 0 },
+      reports: files.map(({ owner, name }) => ({
+        file: `${owner}/${name}`, status: "REVIEW_REQUIRED", is_passed: null,
+      })),
+    };
+    const writes: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (!String(input).endsWith("/neta-report-reviews")) return new Response(null, { status: 404 });
+      if (init?.method !== "PUT") return Response.json(reviews);
+      const decision = JSON.parse(String(init.body));
+      writes.push(decision.file);
+      return Response.json({ report: { ...decision, is_passed: true } });
+    });
+    const data = makeDashboardData({
+      equipment: [firstEquipment, secondEquipment, excludedEquipment].map((equipmentId) => ({
+        equipment_id: equipmentId,
+        neta_test_report: files.filter(({ owner }) => owner === equipmentId).map(({ name }) => name).join("; "),
+        status: equipmentId === excludedEquipment ? "Energized" : "Ship to Site",
+      })),
+      netaReportManifest: {
+        records: files.filter(({ name }) => name !== unavailableName).map(({ owner, name }) => ({
+          source_key: "gc", equipment_id: owner, report_name: name,
+          relative_path: `${owner}/${name}`, url: `/neta-reports-gc/${name}`,
+        })),
+      },
+    });
+    render(<MemoryRouter initialEntries={["/equipment?quickFilter=netaReportReviewRequired&status=Ship+to+Site"]}>
+      <NetaReportManifestProvider manifest={data.netaReportManifest}>
+        <EquipmentPage data={data} />
+      </NetaReportManifestProvider>
+    </MemoryRouter>);
+
+    const asset = await screen.findByRole("button", { name: firstEquipment });
+    await user.click(within(asset.closest("td")!).getByRole("button", { name: "Review next PDF" }));
+
+    async function saveReport(name: string) {
+      const preview = await screen.findByRole("dialog", { name });
+      const controls = within(preview);
+      await user.selectOptions(controls.getByRole("combobox"), "PASSED");
+      await user.click(controls.getByRole("button", { name: "Save review decision" }));
+      expect(await controls.findByText(/Saved result/)).toHaveTextContent("Passed");
+      return preview;
+    }
+
+    const first = await screen.findByRole("dialog", { name: files[0].name });
+    const firstNext = within(first).getByRole("button", { name: "Next pending PDF" });
+    expect(firstNext).toBeEnabled();
+    expect(within(first).getByRole("button", { name: "Save review decision" })).toBeDisabled();
+    await user.click(firstNext);
+    const second = await screen.findByRole("dialog", { name: files[1].name });
+    expect(second).toBe(first);
+    await user.selectOptions(within(second).getByRole("combobox"), "FAILED");
+    await user.click(within(second).getByRole("button", { name: "Next pending PDF" }));
+    expect(writes).toEqual([]);
+    const third = await saveReport(files[2].name);
+    expect(within(third).getByText(secondEquipment)).toBeVisible();
+    expect(within(third).getByText("No more pending PDFs in this review pass.")).toBeVisible();
+    expect(within(third).getByRole("button", { name: "Next pending PDF" })).toBeDisabled();
+    expect(writes).toEqual([`${files[2].owner}/${files[2].name}`]);
+    within(third).getByRole("combobox").focus();
+    await user.keyboard("{Escape}");
+    const drawer = screen.getByRole("dialog", { name: secondEquipment });
+    expect(drawer).toBeVisible();
+    expect(within(drawer).getByRole("button", { name: files[2].name })).toHaveFocus();
+    await user.click(within(drawer).getByRole("button", { name: "Close equipment detail" }));
+    const originalRow = screen.getByRole("button", { name: firstEquipment }).closest("td")!;
+    expect(within(originalRow).getByText("2 pending")).toBeVisible();
+    await user.click(within(originalRow).getByRole("button", { name: "Review next PDF" }));
+    expect(await screen.findByRole("dialog", { name: files[0].name })).toBeVisible();
+  });
 });

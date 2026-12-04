@@ -26,7 +26,7 @@ export type EquipmentQuickFilter =
   | "netaReportReviewRequired";
 
 interface EquipmentSummaryCardsProps {
-  activeFilter: EquipmentQuickFilter | null;
+  activeFilters: ReadonlySet<EquipmentQuickFilter>;
   historyComparison: HistoryComparison | null;
   metrics: EquipmentSummaryMetrics;
   newNetaCompleteCount: number;
@@ -50,7 +50,7 @@ function formatSnapshotDate(value: string | null | undefined): string {
 }
 
 export function EquipmentSummaryCards({
-  activeFilter,
+  activeFilters,
   historyComparison,
   metrics,
   newNetaCompleteCount,
@@ -133,10 +133,10 @@ export function EquipmentSummaryCards({
         <div className="grid xl:grid-cols-[1.45fr_0.9fr]">
           <div className="grid border-b sm:grid-cols-[1fr_0.65fr] xl:border-b-0 xl:border-r">
             <button
-              aria-pressed={activeFilter === "netaComplete"}
+              aria-pressed={activeFilters.has("netaComplete")}
               className={cn(
                 "flex min-h-32 items-center gap-4 border-b px-5 py-5 text-left transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:border-b-0 sm:border-r",
-                activeFilter === "netaComplete" ? "bg-emerald-50/70" : "bg-background",
+                activeFilters.has("netaComplete") ? "bg-emerald-50/70" : "bg-background",
               )}
               onClick={() => onSelectFilter("netaComplete")}
               type="button"
@@ -156,10 +156,10 @@ export function EquipmentSummaryCards({
             </button>
 
             <button
-              aria-pressed={activeFilter === "recentNetaComplete"}
+              aria-pressed={activeFilters.has("recentNetaComplete")}
               className={cn(
                 "flex min-h-32 items-center gap-4 px-5 py-5 text-left transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                activeFilter === "recentNetaComplete" ? "bg-blue-50/70" : "bg-background",
+                activeFilters.has("recentNetaComplete") ? "bg-blue-50/70" : "bg-background",
               )}
               disabled={!netaHistory?.available && newNetaCompleteCount === 0}
               onClick={() => onSelectFilter("recentNetaComplete")}
@@ -179,10 +179,10 @@ export function EquipmentSummaryCards({
           </div>
 
           <button
-            aria-pressed={activeFilter === "openCases"}
+            aria-pressed={activeFilters.has("openCases")}
             className={cn(
               "flex min-h-32 items-center gap-4 px-5 py-5 text-left transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              activeFilter === "openCases" ? "bg-red-50/70" : "bg-background",
+              activeFilters.has("openCases") ? "bg-red-50/70" : "bg-background",
             )}
             onClick={() => onSelectFilter("openCases")}
             type="button"
@@ -205,7 +205,7 @@ export function EquipmentSummaryCards({
         <div className="grid border-t md:grid-cols-2 xl:grid-cols-5">
           {exceptions.map((item, index) => {
             const Icon = item.icon;
-            const isActive = activeFilter === item.filter;
+            const isActive = activeFilters.has(item.filter);
             const hasException = item.available && item.value > 0;
             return (
               <button

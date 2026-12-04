@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { Database, ShieldCheck } from "lucide-react";
 
 import { EmptyState } from "../components/common/EmptyState";
@@ -35,7 +35,12 @@ import {
   type FlattenedEquipmentRow,
 } from "../utils/equipmentUtils";
 import { matchesSearchQuery } from "../utils/searchUtils";
-import { getEquipmentNetaReviewState, type EquipmentNetaReviewState } from "../utils/netaReportReviews";
+import {
+  findNextNetaReviewWithPdf,
+  getEquipmentNetaReviewSummary,
+  type EquipmentNetaReviewSummary,
+  type NetaReviewTarget,
+} from "../utils/netaReportReviews";
 import { formatNumber } from "../utils/formatters";
 import { buildConnectedCableIndex, equipmentEnergizationReadiness, type ConnectedCableIndex } from "../utils/connectedCables";
 import type { NetaPositionCheck } from "../types/netaPositions";
@@ -64,6 +69,7 @@ const defaultFilters: EquipmentFiltersState = {
   openCasesOnly: false,
   missingIssueImagesOnly: false,
   missingNetaReportOnly: false,
+  netaCompleteWithReportOnly: false,
   newNetaCompleteOnly: false,
   cxalloyPendingOnly: false,
   netaReportFailedOnly: false,
@@ -73,6 +79,20 @@ const defaultFilters: EquipmentFiltersState = {
   baselineIssue: "",
 };
 
+const quickFilterFields = {
+  openCases: "openCasesOnly",
+  missingNetaReport: "missingNetaReportOnly",
+  missingIssueImages: "missingIssueImagesOnly",
+  netaComplete: "netaCompleteWithReportOnly",
+  recentNetaComplete: "newNetaCompleteOnly",
+  cxalloyPending: "cxalloyPendingOnly",
+  netaReportFailed: "netaReportFailedOnly",
+  netaReportReviewRequired: "netaReportReviewRequiredOnly",
+} as const satisfies Record<EquipmentQuickFilter, keyof EquipmentFiltersState>;
+
+const quickFilters = Object.keys(quickFilterFields) as EquipmentQuickFilter[];
+const scopeParams = ["quickFilter", "status", "equipment", "baselineIssue", "kprFilter", "lifecycleStage", "lifecycleTransition"];
+
 function normalizeFilterValue(value: unknown): string {
   return isBlank(value) ? "Unknown" : String(value).trim();
 }
@@ -81,7 +101,7 @@ function filterEquipmentRows(
   rows: FlattenedEquipmentRow[],
   filters: EquipmentFiltersState,
   newNetaCompleteIds: Set<string>,
-  reviewStates: Map<string, EquipmentNetaReviewState | null>,
+  reviewSummaries: ReadonlyMap<string, EquipmentNetaReviewSummary>,
   manifest: NetaReportManifest | null,
   cableIndex: ConnectedCableIndex | null,
   positionIndex: NetaPositionIndex = new Map(),
@@ -123,7 +143,8 @@ function filterEquipmentRows(
       return false;
     }
     const netaStatus = getNetaDisplayStatus(row);
-    if (filters.neta === "complete" && netaStatus !== "Complete + Report Available") {
+    if ((filters.neta === "complete" || filters.netaCompleteWithReportOnly) &&
+        netaStatus !== "Complete + Report Available") {
       return false;
     }
     if (filters.neta === "incomplete" && netaStatus !== "Incomplete" && netaStatus !== "Unknown") {
@@ -156,11 +177,11 @@ function filterEquipmentRows(
     if (filters.cxalloyPendingOnly && !hasPendingCxalloyReport(row)) {
       return false;
     }
-    const reviewState = reviewStates.get(row.row_id);
-    if (filters.netaReportFailedOnly && reviewState !== "failed") {
+    const reviewSummary = reviewSummaries.get(row.row_id);
+    if (filters.netaReportFailedOnly && !reviewSummary?.failedCount) {
       return false;
     }
-    if (filters.netaReportReviewRequiredOnly && reviewState !== "review_required") {
+    if (filters.netaReportReviewRequiredOnly && !reviewSummary?.pendingCount) {
       return false;
     }
     if (
@@ -193,62 +214,9 @@ function normalizeEquipmentKey(value: unknown): string {
   return String(value ?? "").trim().toUpperCase().replace(/\s+/g, " ");
 }
 
-function getActiveQuickFilter(filters: EquipmentFiltersState): EquipmentQuickFilter | null {
-  if (filters.openCasesOnly) {
-    return "openCases";
-  }
-  if (filters.missingNetaReportOnly) {
-    return "missingNetaReport";
-  }
-  if (filters.missingIssueImagesOnly) {
-    return "missingIssueImages";
-  }
-  if (filters.neta === "complete") {
-    return "netaComplete";
-  }
-  if (filters.newNetaCompleteOnly) {
-    return "recentNetaComplete";
-  }
-  if (filters.cxalloyPendingOnly) {
-    return "cxalloyPending";
-  }
-  if (filters.netaReportFailedOnly) {
-    return "netaReportFailed";
-  }
-  if (filters.netaReportReviewRequiredOnly) {
-    return "netaReportReviewRequired";
-  }
-
-  return null;
-}
-
 function getFiltersForQuickFilter(filter: string | null): EquipmentFiltersState {
-  if (filter === "openCases") {
-    return { ...defaultFilters, openCasesOnly: true };
-  }
-  if (filter === "missingNetaReport") {
-    return { ...defaultFilters, missingNetaReportOnly: true };
-  }
-  if (filter === "missingIssueImages") {
-    return { ...defaultFilters, missingIssueImagesOnly: true };
-  }
-  if (filter === "netaComplete") {
-    return { ...defaultFilters, neta: "complete" };
-  }
-  if (filter === "recentNetaComplete") {
-    return { ...defaultFilters, newNetaCompleteOnly: true };
-  }
-  if (filter === "cxalloyPending") {
-    return { ...defaultFilters, cxalloyPendingOnly: true };
-  }
-  if (filter === "netaReportFailed") {
-    return { ...defaultFilters, netaReportFailedOnly: true };
-  }
-  if (filter === "netaReportReviewRequired") {
-    return { ...defaultFilters, netaReportReviewRequiredOnly: true };
-  }
-
-  return defaultFilters;
+  const quickFilter = quickFilters.find((candidate) => candidate === filter);
+  return quickFilter ? { ...defaultFilters, [quickFilterFields[quickFilter]]: true } : defaultFilters;
 }
 
 function getNewNetaCompleteIds(data: DashboardData): Set<string> {
@@ -321,7 +289,8 @@ function getNewNetaCompleteDisplayCount(
 }
 
 export function EquipmentPage({ data }: EquipmentPageProps) {
-  const [searchParams] = useSearchParams();
+  const { state: navigationState } = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const quickFilterParam = searchParams.get("quickFilter");
   const statusParam = searchParams.get("status")?.trim() ?? "";
   const kprFilterParam = searchParams.get("kprFilter")?.trim() ?? "";
@@ -340,7 +309,13 @@ export function EquipmentPage({ data }: EquipmentPageProps) {
   };
   const [filters, setFilters] = useState<EquipmentFiltersState>(initialFilters);
   const [positionCheck, setPositionCheck] = useState<NetaPositionCheck | null>(null);
-  const [selectedEquipment, setSelectedEquipment] = useState<FlattenedEquipmentRow | null>(null);
+  const [selection, setSelection] = useState<{
+    equipment: FlattenedEquipmentRow;
+    reviewTarget?: NetaReviewTarget;
+    reviewPassFiles: ReadonlySet<string>;
+  } | null>(null);
+  const selectedEquipment = selection?.equipment ?? null;
+  const reviewPassFiles = selection?.reviewPassFiles;
   const [netaReportReviews, setNetaReportReviews] =
     useState<NetaReportReviewsResponse | null>(null);
   const [netaReviewsEditable, setNetaReviewsEditable] = useState(false);
@@ -420,32 +395,29 @@ export function EquipmentPage({ data }: EquipmentPageProps) {
     }),
     [equipmentRows],
   );
-  const reviewStates = useMemo(() => new Map(
-    equipmentRows.map((row) => [
+  const reviewSummaries = useMemo(() => new Map(
+    netaReportReviews ? equipmentRows.map((row) => [
       row.row_id,
-      getEquipmentNetaReviewState(row.neta_test_report, netaReportReviews, data.netaReportManifest, row.display_equipment_id),
-    ]),
+      getEquipmentNetaReviewSummary(row.neta_test_report, netaReportReviews, data.netaReportManifest, row.equipment_id ?? row.display_equipment_id),
+    ] as const) : [],
   ), [equipmentRows, netaReportReviews, data.netaReportManifest]);
   const netaReviewCounts = useMemo(() => {
     const failed = new Set<string>();
     const reviewRequired = new Set<string>();
     for (const row of equipmentRows) {
-      const state = reviewStates.get(row.row_id);
+      const summary = reviewSummaries.get(row.row_id);
       const equipmentKey = normalizeEquipmentKey(row.display_equipment_id);
-      if (state === "failed") {
-        failed.add(equipmentKey);
-      } else if (state === "review_required") {
-        reviewRequired.add(equipmentKey);
-      }
+      if (summary?.failedCount) failed.add(equipmentKey);
+      if (summary?.pendingCount) reviewRequired.add(equipmentKey);
     }
     return { failed: failed.size, reviewRequired: reviewRequired.size };
-  }, [equipmentRows, reviewStates]);
+  }, [equipmentRows, reviewSummaries]);
   const filteredRows = useMemo(() => {
     const rows = filterEquipmentRows(
       equipmentRows,
       deferredFilters,
       newNetaCompleteIds,
-      reviewStates,
+      reviewSummaries,
       data.netaReportManifest,
       cableIndex,
       positionIndex,
@@ -459,7 +431,7 @@ export function EquipmentPage({ data }: EquipmentPageProps) {
     deferredFilters,
     equipmentRows,
     kprEquipmentFilterIds,
-    reviewStates,
+    reviewSummaries,
     newNetaCompleteIds,
     data.netaReportManifest,
     cableIndex,
@@ -475,30 +447,47 @@ export function EquipmentPage({ data }: EquipmentPageProps) {
     );
     return associatedRows.length > 0 ? associatedRows : [selectedEquipment];
   }, [equipmentRows, selectedEquipment]);
-  const activeQuickFilter = getActiveQuickFilter(filters);
+  const activeQuickFilters = new Set(quickFilters.filter((filter) => filters[quickFilterFields[filter]]));
+  const getNextEquipmentReviewAction = useCallback((excludedFiles: ReadonlySet<string>) => {
+    if (!selectedEquipment || !netaReviewsEditable) return undefined;
+    const currentId = normalizeEquipmentKey(selectedEquipment.display_equipment_id);
+    for (const row of filteredRows) {
+      if (normalizeEquipmentKey(row.display_equipment_id) === currentId) continue;
+      if (!reviewSummaries.get(row.row_id)?.pendingCount) continue;
+      const target = findNextNetaReviewWithPdf(row.neta_test_report, netaReportReviews, data.netaReportManifest,
+        row.equipment_id ?? row.display_equipment_id, excludedFiles);
+      if (target) {
+        return () => setSelection({ equipment: row, reviewTarget: target, reviewPassFiles: excludedFiles });
+      }
+    }
+    return undefined;
+  }, [data.netaReportManifest, filteredRows, netaReportReviews, netaReviewsEditable, reviewSummaries, selectedEquipment]);
+
+  function handleReviewPassFilesChange(files: ReadonlySet<string>) {
+    setSelection((current) => current ? { ...current, reviewPassFiles: files } : current);
+  }
 
   useEffect(() => {
     setFilters(initialFilters());
   }, [quickFilterParam, statusParam, baselineIssueParam, equipmentParam]);
 
   function handleQuickFilter(filter: EquipmentQuickFilter) {
-    if (activeQuickFilter === filter) {
-      setFilters(defaultFilters);
-      return;
-    }
-
-    setFilters({
-      ...defaultFilters,
-      cxalloyPendingOnly: filter === "cxalloyPending",
-      missingIssueImagesOnly: filter === "missingIssueImages",
-      missingNetaReportOnly: filter === "missingNetaReport",
-      newNetaCompleteOnly: filter === "recentNetaComplete",
-      neta: filter === "netaComplete" ? "complete" : "",
-      openCasesOnly: filter === "openCases",
-      netaReportFailedOnly: filter === "netaReportFailed",
-      netaReportReviewRequiredOnly: filter === "netaReportReviewRequired",
-    });
+    const field = quickFilterFields[filter];
+    setFilters((current) => ({ ...current, [field]: !current[field] }));
   }
+
+  function resetFilters() {
+    setFilters(defaultFilters);
+    if (scopeParams.some((param) => searchParams.has(param))) {
+      const next = new URLSearchParams(searchParams);
+      scopeParams.forEach((param) => next.delete(param));
+      setSearchParams(next, { replace: true, state: navigationState });
+    }
+  }
+
+  const handleSelectEquipment = useCallback((equipment: FlattenedEquipmentRow, reviewTarget?: NetaReviewTarget) => {
+    setSelection({ equipment, reviewTarget, reviewPassFiles: new Set() });
+  }, []);
 
   function handleNetaReportReviewUpdated(updated: NetaReportReview) {
     setNetaReportReviews((current) => {
@@ -536,7 +525,7 @@ export function EquipmentPage({ data }: EquipmentPageProps) {
         </div>
       </div>
       <EquipmentSummaryCards
-        activeFilter={activeQuickFilter}
+        activeFilters={activeQuickFilters}
         historyComparison={data.historyComparison}
         metrics={summaryMetrics}
         newNetaCompleteCount={newNetaCompleteCount}
@@ -564,7 +553,7 @@ export function EquipmentPage({ data }: EquipmentPageProps) {
         equipmentTypes={filterOptions.equipmentTypes}
         filters={filters}
         onChange={setFilters}
-        onReset={() => setFilters(defaultFilters)}
+        onReset={resetFilters}
         parents={filterOptions.parents}
         statuses={filterOptions.statuses}
       />
@@ -576,8 +565,9 @@ export function EquipmentPage({ data }: EquipmentPageProps) {
 
       <EquipmentTable
         cableIndex={cableIndex}
-        onSelectEquipment={setSelectedEquipment}
+        onSelectEquipment={handleSelectEquipment}
         prioritizeEquipment={Boolean(deferredFilters.equipmentSearch.trim())}
+        reviewSummaries={reviewSummaries}
         rows={filteredRows}
         selectedRowId={selectedEquipment?.row_id ?? null}
       />
@@ -586,12 +576,17 @@ export function EquipmentPage({ data }: EquipmentPageProps) {
         cableIndex={cableIndex}
         associatedRows={selectedGroup}
         equipment={selectedEquipment}
+        cxalloyEvidenceAt={data.cxalloyReportStatus?.generated_at}
+        initialReviewTarget={selection?.reviewTarget}
+        getNextEquipmentReviewAction={getNextEquipmentReviewAction}
+        onReviewPassFilesChange={handleReviewPassFilesChange}
+        reviewPassFiles={reviewPassFiles}
         netaReportReviews={netaReportReviews}
         netaReviewsEditable={netaReviewsEditable}
         positionEntry={selectedEquipment
           ? findNetaPositionEntry(positionIndex, selectedEquipment.equipment_id, selectedEquipment.display_equipment_id)
           : null}
-        onClose={() => setSelectedEquipment(null)}
+        onClose={() => setSelection(null)}
         onNetaReportReviewUpdated={handleNetaReportReviewUpdated}
         onNetaReportsChanged={handleNetaReportsChanged}
       />

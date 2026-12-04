@@ -63,24 +63,26 @@ describe("CxalloyReportUploadPanel", () => {
       { report_name: "uploaded-cable.pdf", report_kind: "cable", upload_status: "uploaded" },
       { report_name: "new-cable.pdf", report_kind: "cable", upload_status: "pending" },
     ]), neta_complete: netaComplete };
-    const { container, rerender } = render(<CxalloyReportUploadPanel equipment={row} />);
+    const { rerender } = render(<CxalloyReportUploadPanel equipment={row} />);
     const deviceSection = screen.getByRole("region", { name: "Equipment Reports" });
     expect(within(deviceSection).getAllByText("Uploaded")).toHaveLength(2);
-    expect(within(deviceSection).queryByText("Pending")).not.toBeInTheDocument();
+    expect(within(deviceSection).queryByText("Pending upload")).not.toBeInTheDocument();
+    expect(within(deviceSection).getByText("1 file")).toBeVisible();
     expect(deviceSection.querySelector("details")).not.toHaveAttribute("open");
     const cables = screen.getByRole("region", { name: "Cable Reports" });
     expect(within(cables).getByText("uploaded-cable.pdf").closest("li")).toHaveTextContent("Uploaded");
-    expect(within(cables).getByText("new-cable.pdf").closest("li")).toHaveTextContent("Pending");
+    expect(within(cables).getByText("new-cable.pdf").closest("li")).toHaveTextContent("Pending upload");
     expect(cables.querySelector("details")).toBeNull();
-    expect(container).not.toHaveTextContent(/\d+\s*(files|\/)/);
+    expect(within(cables).getByText("2 files")).toBeVisible();
     expect(within(cables).queryByText("switchboard.pdf")).not.toBeInTheDocument();
 
     rerender(<CxalloyReportUploadPanel equipment={equipment([
       ...row.cxalloy_reports!,
       { report_name: "later-cable.pdf", report_kind: "cable", upload_status: "pending" },
     ])} />);
-    expect(within(screen.getByRole("region", { name: "Equipment Reports" })).queryByText("Pending")).not.toBeInTheDocument();
-    expect(screen.getByText("later-cable.pdf").closest("li")).toHaveTextContent("Pending");
+    expect(within(screen.getByRole("region", { name: "Equipment Reports" })).queryByText("Pending upload")).not.toBeInTheDocument();
+    expect(within(cables).getByText("3 files")).toBeVisible();
+    expect(screen.getByText("later-cable.pdf").closest("li")).toHaveTextContent("Pending upload");
   });
 
   it("distinguishes missing PDFs and unverified history and retains the last upload error", () => {
@@ -89,7 +91,7 @@ describe("CxalloyReportUploadPanel", () => {
       { report_name: "changed-cable.pdf", report_kind: "cable", upload_status: "review_required" },
     ]), cxalloy_last_attempt_error: "Could not save attachment." }} />);
     expect(screen.getByText("missing.pdf").closest("li")).toHaveTextContent("Missing local PDF");
-    expect(screen.getByText("changed-cable.pdf").closest("li")).toHaveTextContent("Review required");
+    expect(screen.getByText("changed-cable.pdf").closest("li")).toHaveTextContent("Upload not verified");
     expect(screen.getByText(/Could not save attachment/)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Equipment Reports" }).querySelector("details")).toHaveAttribute("open");
   });
