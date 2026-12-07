@@ -32,6 +32,12 @@ python upload_cxalloy_reports.py --login
 python scripts/etl/build_cxalloy_equipment_links.py --refresh --auth-state "C:\path\to\your\cxalloy_auth_state.json"
 ```
 
+如果你使用的是自己的本机 Tracker 会话，可以在 Dashboard 仓库根目录的 PowerShell 中直接运行：
+
+```powershell
+& "C:\anaconda3\python.exe" scripts/etl/build_cxalloy_equipment_links.py --refresh --auth-state "$env:LOCALAPPDATA\iad6_eps_tracker\cxalloy_auth_state.json"
+```
+
 使用 conda base 时也可以直接调用 `C:\anaconda3\python.exe`。
 脚本逐页读取项目设备名称和 ID，核对总数、项目归属、重复 ID 和末页状态。
 登录过期、读取失败或分页不完整时会报错，保留原快照和已发布链接。
