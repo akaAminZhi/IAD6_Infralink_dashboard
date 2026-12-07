@@ -369,48 +369,6 @@ def completed_status_keys(payload: dict[str, Any]) -> set[tuple[str, str]]:
     return keys
 
 
-def matches_renamed_upload(
-    rows: list[dict[str, str]],
-    files: list[tuple[Path, str]],
-    uploads: Iterable[dict[str, str]],
-) -> bool:
-    """Verify unchanged PDFs using source identities and the uploaded filenames.
-
-    Never trust status alone: reconstruct the uploader's package digest using
-    current file contents. Require a complete, unambiguous source mapping.
-    """
-    sources = [clean(row.get("source_path")).replace("\\", "/") for row in rows]
-    if len(files) != len(rows) or not all(sources) or len(set(sources)) != len(sources):
-        return False
-    hashes = dict(zip(sources, (digest for _, digest in files)))
-    for upload in valid_upload_history(uploads):
-        if clean(upload.get("status")).casefold() not in COMPLETED_UPLOAD_STATUSES:
-            continue
-        uploaded_sources = [
-            clean(value).replace("\\", "/")
-            for value in clean(upload.get("source_path")).split(";")
-        ]
-        uploaded_paths = [clean(value) for value in clean(upload.get("pdf_path")).split(";")]
-        if (
-            len(uploaded_sources) != len(sources)
-            or len(uploaded_paths) != len(sources)
-            or set(uploaded_sources) != set(sources)
-            or not all(uploaded_paths)
-        ):
-            continue
-        # Parse Windows paths even when ETL runs on a different operating system.
-        original_files = [
-            (Path(path.replace("\\", "/").rsplit("/", 1)[-1]), hashes[source])
-            for source, path in zip(uploaded_sources, uploaded_paths)
-        ]
-        # Tracker lifecycle packages include their stage and batch in the
-        # recorded hash. Reconstruct that historical package using today's
-        # bytes; success alone still does not prove unchanged PDF contents.
-        if matches_upload_digest(combined_sha256(original_files), upload):
-            return True
-    return False
-
-
 def prior_attempts_by_target(payload: dict[str, Any]) -> dict[str, dict[str, str]]:
     attempts: dict[str, dict[str, str]] = {}
     for record in payload.get("records") or []:
@@ -539,7 +497,10 @@ def build_cxalloy_report_status(
             report_files[path_key]["formal"] &= is_formal(row, "output_path")
             digest = report_hashes[path_key]
             if digest is not None:
-                evidence.append(ReportEvidence(clean(row.get("source_path")), report_path, digest))
+                evidence.append(ReportEvidence(
+                    clean(row.get("source_path")), report_path, digest,
+                    clean(row.get("report_stage")).casefold(),
+                ))
 
         report_names.sort(key=str.casefold)
         missing_report_names.sort(key=str.casefold)
@@ -552,10 +513,6 @@ def build_cxalloy_report_status(
                 (target.casefold(), current_hash) in completed_keys
                 or any(matches_upload_digest(current_hash, upload)
                        for upload in valid_upload_history(uploads_by_target[target.casefold()]))
-                or matches_renamed_upload(
-                    grouped_rows[device_name], existing_files,
-                    uploads_by_target[target.casefold()],
-                )
                 or (not content_plan.new_paths and not content_plan.review_paths)
             )
         )

@@ -91,6 +91,10 @@ The Equipment table shows equipment and cable file counts by upload status.
 **Upload not verified** means the available upload evidence could not verify
 the current PDF. The detail drawer shows the evidence snapshot time when
 the status manifest provides it.
+If several sources share one PDF, the status builder counts that PDF once when
+checking the upload receipt. A matching receipt can verify the PDF's content
+under its old name. Pending CxAlloy renames stay visible until the replacement
+is confirmed.
 Supporting images and legacy PDFs derived from them are excluded. Cable PDFs use
 LV/MV metadata from the GC rename manifest, including shared PDFs and filenames
 without a cable prefix. Legacy package-only records show status without file counts.

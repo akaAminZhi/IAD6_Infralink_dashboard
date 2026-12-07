@@ -7,9 +7,13 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from .build_cxalloy_report_status import COMPLETED_UPLOAD_STATUSES, matches_renamed_upload, valid_upload_history
+    from .build_cxalloy_report_status import (
+        COMPLETED_UPLOAD_STATUSES, combined_sha256, is_formal, matches_upload_digest, valid_upload_history,
+    )
 except ImportError:
-    from build_cxalloy_report_status import COMPLETED_UPLOAD_STATUSES, matches_renamed_upload, valid_upload_history
+    from build_cxalloy_report_status import (
+        COMPLETED_UPLOAD_STATUSES, combined_sha256, is_formal, matches_upload_digest, valid_upload_history,
+    )
 
 def source_key(value: str) -> str:
     return value.strip().replace("\\", "/")
@@ -24,6 +28,7 @@ class ReportEvidence:
     source_path: str
     pdf_path: Path
     sha256: str
+    report_stage: str = ""
 
 
 @dataclass
@@ -46,16 +51,24 @@ def plan_upload(files: list[Any], history: list[dict[str, str]]) -> UploadPlan:
         sources = [source_key(value) for value in row.get("source_path", "").split(";")]
         names = [filename(value) for value in row.get("pdf_path", "").split(";")]
         historical_sources.update(sources)
-        if (not all(sources) or len(sources) != len(set(sources))
-                or len(names) != len(sources) or not all(names)
+        if (not all(sources) or len(sources) != len(set(sources)) or not all(names)
                 or any(len(by_source.get(source, [])) != 1 for source in sources)):
             continue
         subset = [by_source[source][0] for source in sources]
-        rows = [{"source_path": item.source_path} for item in subset]
-        hashes = [(item.pdf_path, item.sha256) for item in subset]
-        if matches_renamed_upload(rows, hashes, [row]):
-            for item, name in zip(subset, names):
-                aliases[item.pdf_path].add(name)
+        if (not is_formal(row, "pdf_path")
+                and any(item.report_stage == "formal" for item in subset)):
+            continue
+        # Tracker lists all sources in the receipt and only one name per output.
+        # Keep the first occurrence of each physical PDF in source order.
+        outputs: dict[Path, str] = {}
+        for item in subset:
+            outputs.setdefault(item.pdf_path, item.sha256)
+        if len(outputs) != len(names):
+            continue
+        original_files = [(Path(name), digest) for name, digest in zip(names, outputs.values())]
+        if matches_upload_digest(combined_sha256(original_files), row):
+            for path, name in zip(outputs, names):
+                aliases[path].add(name)
     # A second source/name containing identical bytes is still the same PDF.
     by_digest: dict[str, set[str]] = defaultdict(set)
     for item in files:

@@ -2,6 +2,13 @@
 
 ## Current status
 
+- **CxAlloy evidence for shared PDFs (2026-12-07).** The ETL reconciles upload
+  receipts that list multiple sources for one PDF. The 09:30 local snapshot
+  verified 265 report contents across 12 PDU6 devices under their old CxAlloy
+  names. Tracker later confirmed all 180 queued renames. The 10:37 local
+  snapshot also verified 64 reports across four devices after their filenames
+  were aligned with existing attachments. All 471 Dashboard Python tests and
+  51 focused frontend tests passed.
 - **Completed NETA report versions (2026-11-26).** Authorized operators can
   compare staged PDFs in Equipment and record the version to use. The Tracker
   applies the choice during a manual `--completed-reports refresh`. Daily Data

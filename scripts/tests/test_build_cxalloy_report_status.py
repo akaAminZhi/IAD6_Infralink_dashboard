@@ -30,7 +30,7 @@ def uploader_group_hash(paths: list[Path]) -> str:
 
 
 @pytest.mark.parametrize("stage,batch", [("temporary", "batch-1"), ("temporary", ""), ("formal", "batch-2")])
-@pytest.mark.parametrize("change", ["none", "content", "batch", "failed", "added", "shared_pdf"])
+@pytest.mark.parametrize("change", ["none", "content", "batch", "failed", "added", "shared_pdf", "renamed_with_shared_pdf"])
 def test_lifecycle_uploads_verify_equipment_and_cables_without_neta_completion(tmp_path, stage, batch, change):
     equipment, cable = tmp_path / "TX6-01B.pdf", tmp_path / "FD01-TX6-01B.pdf"
     equipment.write_bytes(b"equipment report")
@@ -52,21 +52,26 @@ def test_lifecycle_uploads_verify_equipment_and_cables_without_neta_completion(t
         extra = tmp_path / "new-cable.pdf"
         extra.write_bytes(b"new cable")
         rows.append({**rows[-1], "source_path": "downloads/new-cable.pdf", "output_path": str(extra)})
-    elif change == "shared_pdf":
+    elif change in {"shared_pdf", "renamed_with_shared_pdf"}:
         rows.append({**rows[-1], "source_path": "downloads/another-reference.pdf"})
         upload["source_path"] += ";downloads/another-reference.pdf"
+        if change == "renamed_with_shared_pdf":
+            renamed = equipment.with_name("corrected-equipment.pdf")
+            equipment.rename(renamed)
+            rows[0]["output_path"] = str(renamed)
+            equipment = renamed
     rename_manifest, upload_manifest = tmp_path / "rename.csv", tmp_path / "upload.csv"
     write_csv(rename_manifest, list(rows[0]), rows)
     write_csv(upload_manifest, list(upload), [upload])
     result = build_cxalloy_report_status(rename_manifest, upload_manifest, tmp_path)["records"][0]
     statuses = {report["report_name"]: report["upload_status"] for report in result["reports"]}
-    if change in {"none", "added", "shared_pdf"}:
+    if change in {"none", "added", "shared_pdf", "renamed_with_shared_pdf"}:
         assert statuses[equipment.name] == statuses[cable.name] == "uploaded"
         if change == "added":
             assert statuses["new-cable.pdf"] == "pending"
     else:
         assert all(status != "uploaded" for status in statuses.values())
-    assert result["upload_status"] == ("uploaded" if change in {"none", "shared_pdf"} else "pending")
+    assert result["upload_status"] == ("uploaded" if change in {"none", "shared_pdf", "renamed_with_shared_pdf"} else "pending")
 
 
 def test_supporting_images_do_not_count_as_cxalloy_reports(tmp_path: Path) -> None:
