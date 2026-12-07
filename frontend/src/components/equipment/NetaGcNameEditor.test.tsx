@@ -55,14 +55,11 @@ describe("NetaGcNameEditor", () => {
     expect(screen.getByText(/line answered/)).toBeInTheDocument();
   });
 
-  it("previews, confirms the CxAlloy replacement and refreshes after the run", async () => {
+  it("saves without a confirmation dialog and refreshes after the run", async () => {
     const user = userEvent.setup();
-    vi.spyOn(api, "previewNetaGcRename").mockResolvedValue({
-      device: "EQ-1", old_name: "EQ-1-WRONG.pdf", new_name: "EQ-1-FB1.pdf", will_queue_cxalloy: true,
-    });
     const rename = vi.spyOn(api, "renameNetaGcReport").mockResolvedValue({ run_id: "run-1" } as Awaited<ReturnType<typeof api.renameNetaGcReport>>);
     vi.spyOn(api, "getAutomationRun").mockResolvedValue({ status: "succeeded" } as Awaited<ReturnType<typeof api.getAutomationRun>>);
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const onRenamed = vi.fn();
     render(<NetaGcNameEditor canRename onRenamed={onRenamed} record={record} />);
     await user.click(screen.getByRole("button", { name: "Rename GC report EQ-1-WRONG.pdf" }));
@@ -72,18 +69,14 @@ describe("NetaGcNameEditor", () => {
     await user.type(input, "EQ-1-FB1.pdf");
     await user.click(screen.getByRole("button", { name: "Save GC report name" }));
     await waitFor(() => expect(onRenamed).toHaveBeenCalled());
-    expect(confirm.mock.calls[0][0]).toMatch(/delete the old attachment and upload the renamed PDF/);
+    expect(confirm).not.toHaveBeenCalled();
     expect(rename).toHaveBeenCalledWith("_temporary/EQ-1/EQ-1-WRONG.pdf", "EQ-1-FB1", "a".repeat(64));
     expect(await screen.findByRole("status")).toHaveTextContent("GC report renamed");
   });
 
   it("does not rename when the operator cancels or the name is invalid", async () => {
     const user = userEvent.setup();
-    const preview = vi.spyOn(api, "previewNetaGcRename").mockResolvedValue({
-      device: "EQ-1", old_name: "EQ-1-WRONG.pdf", new_name: "EQ-1-X.pdf", will_queue_cxalloy: false,
-    });
     const rename = vi.spyOn(api, "renameNetaGcReport");
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<NetaGcNameEditor canRename onRenamed={vi.fn()} record={record} />);
     await user.click(screen.getByRole("button", { name: /Rename GC report/ }));
     const input = screen.getByRole("textbox", { name: "New GC report name" });
@@ -91,22 +84,22 @@ describe("NetaGcNameEditor", () => {
     await user.type(input, "bad/name");
     await user.click(screen.getByRole("button", { name: "Save GC report name" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Remove");
-    expect(preview).not.toHaveBeenCalled();
+    expect(rename).not.toHaveBeenCalled();
     await user.clear(input);
     await user.type(input, "EQ-1-X");
-    await user.click(screen.getByRole("button", { name: "Save GC report name" }));
-    await waitFor(() => expect(preview).toHaveBeenCalled());
+    await user.click(screen.getByRole("button", { name: "Cancel GC rename" }));
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(rename).not.toHaveBeenCalled();
   });
 
   it("offers the PDF-derived name as a pre-filled rename without submitting it", async () => {
     const user = userEvent.setup();
-    const preview = vi.spyOn(api, "previewNetaGcRename");
+    const rename = vi.spyOn(api, "renameNetaGcReport");
     render(<NetaGcNameEditor canRename onRenamed={vi.fn()} record={record} suggestedName="EQ-1-RIGHT.pdf" />);
     expect(screen.getByText("EQ-1-RIGHT.pdf")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Use suggested GC name for EQ-1-WRONG.pdf" }));
     expect(screen.getByRole("textbox", { name: "New GC report name" })).toHaveValue("EQ-1-RIGHT");
-    expect(preview).not.toHaveBeenCalled();
+    expect(rename).not.toHaveBeenCalled();
   });
 
   it("hides a suggestion that equals the current name", () => {

@@ -328,26 +328,25 @@ class TaskManager:
             validate_decision(self.config.eps_root, normalized_options['match_id'],
                               normalized_options['expected_revision'], normalized_options['action'])
         if job_id == "rename_neta_gc_report":
-            from scripts.automation.neta_report_rename import LOCAL_OPERATOR, validate_rename
+            from scripts.automation.neta_report_rename import LOCAL_OPERATOR
             if owner_user_id != LOCAL_OPERATOR:
                 raise PermissionError("GC report renaming is only available to the local operator.")
-            if not confirmed:
-                raise PermissionError("GC report renaming requires explicit operator confirmation.")
             if set(normalized_options) != {"report_file", "new_name", "expected_sha256"}:
                 raise ValueError("Report file, new name and expected SHA-256 are required.")
-            validate_rename(self.config.eps_root, normalized_options["report_file"],
-                            normalized_options["new_name"], normalized_options["expected_sha256"])
         if definition.dangerous and not normalized_options.get("dry_run") and not confirmed:
             raise PermissionError("CxAlloy upload requires explicit confirmation.")
-        run = self._new_run(
-            kind="job",
-            label=definition.label,
-            steps=[job_id],
-            options=normalized_options,
-            owner_user_id=owner_user_id,
-        )
-        self._start_worker(run["run_id"], 0)
-        return self.get_run(run["run_id"])
+        with self._lock:
+            run = self._new_run(
+                kind="job",
+                label=definition.label,
+                steps=[job_id],
+                options=normalized_options,
+                owner_user_id=owner_user_id,
+                queue_if_busy=job_id == "rename_neta_gc_report",
+            )
+            if self._active_run_id == run["run_id"]:
+                self._start_worker(run["run_id"], 0)
+            return self._copy_run(run)
 
     def start_login(self, provider: str, owner_user_id: str | None = None) -> dict[str, Any]:
         provider_key = provider.strip().lower()
@@ -416,8 +415,8 @@ class TaskManager:
             )
             self._append_log(run_id, "\n=== RESUMING AUTOMATION RUN ===\n")
             self._persist(run)
-        self._start_worker(run_id, start_index)
-        return self.get_run(run_id)
+            self._start_worker(run_id, start_index)
+            return self._copy_run(run)
 
     def continue_login(self, run_id: str) -> dict[str, Any]:
         with self._lock:
@@ -437,6 +436,13 @@ class TaskManager:
     def cancel(self, run_id: str) -> dict[str, Any]:
         with self._lock:
             run = self._require_run(run_id)
+            if run["status"] == "queued" and self._active_run_id != run_id:
+                now = utc_now()
+                run.update(status="cancelled", finished_at=now, error="Run cancelled by user.")
+                run["steps"][0].update(status="cancelled", finished_at=now)
+                self._append_log(run_id, "Queued run cancelled before starting.\n")
+                self._persist(run)
+                return self._copy_run(run)
             if self._active_run_id != run_id or run["status"] not in ACTIVE_STATUSES:
                 raise ValueError("Run is not active.")
             process = self._process
@@ -471,9 +477,11 @@ class TaskManager:
         steps: list[str],
         options: dict[str, Any],
         owner_user_id: str | None = None,
+        queue_if_busy: bool = False,
     ) -> dict[str, Any]:
         with self._lock:
-            self._ensure_idle()
+            if not queue_if_busy:
+                self._ensure_idle()
             run_id = uuid4().hex
             run = {
                 "run_id": run_id,
@@ -501,10 +509,11 @@ class TaskManager:
                     for step in steps
                 ],
             }
-            self._runs[run_id] = run
             self._persist(run)
+            self._runs[run_id] = run
+            if self._active_run_id is None:
+                self._active_run_id = run_id
             self._trim_history()
-            self._active_run_id = run_id
             return run
 
     def _start_worker(self, run_id: str, start_index: int) -> None:
@@ -622,6 +631,10 @@ class TaskManager:
                 self._cancel_requested = False
                 if run is not None:
                     self._on_run_finished(run)
+                next_run = next((item for item in self._runs.values()
+                                 if item.get("status") == "queued"), None)
+                if next_run is not None:
+                    self._start_worker(next_run["run_id"], 0)
 
     def _run_process(
         self,
@@ -1191,7 +1204,9 @@ class TaskManager:
         # Auto-sync runs are trimmed separately so frequent background syncs
         # never push manual runs and their logs out of the history window.
         ordered = sorted(
-            self._runs.values(), key=lambda run: run.get("created_at", ""), reverse=True
+            (run for run in self._runs.values()
+             if run.get("status") not in ACTIVE_STATUSES or run["run_id"] == self._active_run_id),
+            key=lambda run: run.get("created_at", ""), reverse=True,
         )
         auto = [run for run in ordered if run.get("kind") == "auto_sync"]
         manual = [run for run in ordered if run.get("kind") != "auto_sync"]

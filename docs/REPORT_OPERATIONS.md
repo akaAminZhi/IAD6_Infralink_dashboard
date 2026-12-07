@@ -22,6 +22,12 @@ files remain viewable during an unsuccessful promotion and their presence is
 independent of NETA/EPS completion and readiness. Reload after reindexing to
 see the latest paths when temporary files are cleaned up.
 
+In the Equipment drawer, local operators can use **Rename GC file** and
+**Save**. You can save another file while a rename is queued or running.
+Each row shows its own result. If the local rename succeeds and the report
+index fails to refresh, run **Refresh NETA Duplicate Evidence** to publish the
+saved name.
+
 ## NETA PDF review decisions
 
 In Equipment, **NETA Review Required** and **Failed NETA Reports** can include

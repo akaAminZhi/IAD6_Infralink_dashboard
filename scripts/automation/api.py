@@ -149,7 +149,7 @@ class NetaReportRenameRequest(BaseModel):
     report_file: str = Field(min_length=5, max_length=300)
     new_name: str = Field(min_length=1, max_length=154)
     expected_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    confirmed: bool = False
+    confirmed: bool = False  # Accepted for older Equipment clients.
 
 
 class NetaPositionBaselineRequest(BaseModel):
@@ -693,12 +693,9 @@ def create_app(
         require_local_operator(user_id)
         try:
             return task_manager.start_job("rename_neta_gc_report",
-                request.model_dump(exclude={"confirmed"}), confirmed=request.confirmed,
-                owner_user_id=user_id)
+                request.model_dump(exclude={"confirmed"}), owner_user_id=user_id)
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
-        except FileNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
         except (OSError, ValueError, RuntimeError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 

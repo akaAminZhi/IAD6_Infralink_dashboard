@@ -6,7 +6,6 @@ import {
   getAutomationAccess,
   getAutomationRun,
   getRunLogs,
-  previewNetaGcRename,
   renameNetaGcReport,
 } from "../../utils/automationApi";
 import { isLocalOperationsMode } from "../../utils/localOperations";
@@ -59,6 +58,7 @@ export function NetaGcNameEditor({
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(currentStem);
   const [busy, setBusy] = useState(false);
+  const [queued, setQueued] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -77,6 +77,8 @@ export function NetaGcNameEditor({
       try {
         const run = await getAutomationRun(runId!);
         if (cancelled) return;
+        setQueued(run.status === "queued");
+        setError(null);
         if (ACTIVE_RUN_STATUSES.has(run.status)) {
           timer = setTimeout(() => void poll(), 1000);
           return;
@@ -84,14 +86,18 @@ export function NetaGcNameEditor({
         if (run.status === "succeeded") {
           setEditing(false);
           setNotice("GC report renamed in the Tracker.");
-          await renamed.current();
+          try {
+            await renamed.current();
+          } catch {
+            if (!cancelled) setError("Reload this page to see the new GC report name.");
+          }
         } else {
           const logs = await getRunLogs(runId!);
           if (cancelled) return;
           const saved = logs.content.includes("Rename saved, but Dashboard publication failed");
           setError(saved
             ? "Rename saved, but the Dashboard could not refresh. Run Refresh NETA Duplicate Evidence; do not repeat the rename."
-            : lastLogLine(logs.content) ?? "Rename failed. Refresh the Dashboard and try again.");
+            : lastLogLine(logs.content) ?? run.error ?? "Rename failed. Refresh the Dashboard and try again.");
         }
         if (!cancelled) { setRunId(null); setBusy(false); }
       } catch {
@@ -115,15 +121,8 @@ export function NetaGcNameEditor({
     try {
       const reportFile = record.relative_path!;
       const sha = record.source_sha256!;
-      const preview = await previewNetaGcRename(reportFile, newName, sha);
-      const message = [
-        `Rename GC report in the Tracker?\n\n${preview.old_name}\n→ ${preview.new_name}`,
-        preview.will_queue_cxalloy
-          ? "\nThis report already has CxAlloy upload history. The next Upload CxAlloy Reports run will delete the old attachment and upload the renamed PDF."
-          : "\nThe next CxAlloy upload will use the new name.",
-      ].join("\n");
-      if (!window.confirm(message)) { setBusy(false); return; }
       const run = await renameNetaGcReport(reportFile, newName, sha);
+      setQueued(run.status === "queued");
       setRunId(run.run_id);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Unable to rename the GC report.");
@@ -141,7 +140,7 @@ export function NetaGcNameEditor({
           {pending.last_error ? <span className="basis-full break-words text-red-800">Last attempt: {pending.last_error}</span> : null}
         </p>
       ) : null}
-      {renameable && !editing ? (
+      {renameable && !editing && !busy ? (
         <button
           type="button"
           aria-label={`Rename GC report ${currentName}`}
@@ -151,7 +150,7 @@ export function NetaGcNameEditor({
           <Pencil className="h-3 w-3" aria-hidden="true" />Rename GC file
         </button>
       ) : null}
-      {showSuggestion && !editing ? (
+      {showSuggestion && !editing && !busy ? (
         <p className="flex flex-wrap items-center gap-1 text-amber-800">
           <span>PDF header suggests:</span>
           <span className="break-all font-mono">{suggestedStem}.pdf</span>
@@ -189,6 +188,7 @@ export function NetaGcNameEditor({
           </button>
         </form>
       ) : null}
+      {busy && editing ? <p role="status">{queued ? "Rename queued…" : "Saving GC report name…"}</p> : null}
       {error ? <p role="alert" className="break-words text-red-800">{error}</p> : null}
       {notice ? <p role="status" className="text-green-800">{notice}</p> : null}
     </div>

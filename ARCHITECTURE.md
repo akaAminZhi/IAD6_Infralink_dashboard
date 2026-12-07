@@ -511,15 +511,17 @@ filters and drawers remain mounted. Static readers use the published snapshot;
 mutations require the existing operator API and both updated checkouts.
 
 GC report names are renamed from the Equipment drawer only by the loopback
-`local_operator` (Clerk sessions are read only). The drawer previews through
-`POST /neta-report-names/preview`, then `POST /neta-report-names` schedules the
-hidden `rename_neta_gc_report` job with the GC relative path, new name and the
-manifest `source_sha256`. Both the endpoint and `TaskManager.start_job` reject
-other identities. The worker calls Tracker `neta_report_rename.py`, which renames
-the PDF, manifest and lifecycle together and queues a CxAlloy replacement when
-the equipment was already uploaded; the next CxAlloy upload deletes the old
-attachment and uploads the renamed PDF. The worker then republishes the report
-manifest (with `pending_cxalloy_rename`) and the static review snapshot.
+`local_operator` (Clerk sessions are read only). Save submits the GC relative
+path, new name and manifest `source_sha256` directly to `POST /neta-report-names`.
+The hidden `rename_neta_gc_report` jobs queue in submission order and share the
+single active worker with other automation jobs. Both the endpoint and
+`TaskManager.start_job` reject other identities. Tracker `neta_report_rename.py`
+validates the requested name, source hash and ownership under its project lock
+and renames the PDF, manifest and lifecycle together. When the equipment was
+already uploaded, the next CxAlloy upload applies the queued replacement.
+The worker then republishes the report manifest and the static review snapshot.
+If the report manifest fails to publish after a rename, run **Refresh NETA
+Duplicate Evidence** to publish the saved name.
 
 ## NETA test-position baselines
 

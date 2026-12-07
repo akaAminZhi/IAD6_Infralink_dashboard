@@ -6,6 +6,7 @@ import csv
 import json
 import os
 import re
+import stat
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -19,11 +20,11 @@ if __package__ in {None, ""}:
 from scripts.automation.neta_duplicates import read_snapshot
 
 try:
-    from .json_utils import file_metadata, write_json as write_json_payload
+    from .json_utils import write_json as write_json_payload
     from .neta_report_revisions import read_lifecycle
     from .schemas import NetaDuplicateAudit, NetaReportFileRecord
 except ImportError:
-    from json_utils import file_metadata, write_json as write_json_payload
+    from json_utils import write_json as write_json_payload
     from neta_report_revisions import read_lifecycle
     from schemas import NetaDuplicateAudit, NetaReportFileRecord
 
@@ -89,13 +90,14 @@ def read_gc_source_report_lookup(gc_directory: Path) -> dict[str, dict[str, str]
         return {}
 
     lookup: dict[str, dict[str, str]] = {}
+    resolved_gc_directory = gc_directory.resolve()
     with manifest_path.open("r", encoding="utf-8-sig", newline="") as manifest_file:
         reader = csv.DictReader(manifest_file)
         for row in reader:
             output_path = normalize_relative_path(row.get("output_path"))
             if output_path and Path(output_path).is_absolute():
                 try:
-                    output_relative = Path(output_path).relative_to(gc_directory.resolve()).as_posix()
+                    output_relative = Path(output_path).relative_to(resolved_gc_directory).as_posix()
                 except ValueError:
                     continue
             else:
@@ -197,7 +199,7 @@ def build_records_for_source(
     records: list[dict[str, Any]] = []
 
     for file_path in sorted(source_directory.rglob("*")):
-        if file_path.suffix.lower() != ".pdf" or not file_path.is_file():
+        if file_path.suffix.lower() != ".pdf":
             continue
         relative_path = file_path.relative_to(source_directory)
         relative_path_text = relative_path.as_posix()
@@ -216,6 +218,12 @@ def build_records_for_source(
             entry.get("report_stage") != "formal" or entry.get(ready_field) is not True
         ):
             continue
+        try:
+            file_stat = file_path.stat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        if not stat.S_ISREG(file_stat.st_mode):
+            continue
         source_report_name = gc_metadata.get("source_report_name") or file_path.name
         digest = gc_metadata.get('source_sha256')
         url = make_url(source["url_base"], relative_path)
@@ -226,8 +234,6 @@ def build_records_for_source(
                 digest = entry.get('organized_hashes', {}).get(str(file_path.resolve())) or digest
             if isinstance(digest, str) and re.fullmatch(r'[a-f0-9]{64}', digest):
                 url += f'?v={digest}'
-        metadata = file_metadata(file_path)
-
         records.append(
             NetaReportFileRecord(
                 source_key=source["source_key"],
@@ -237,8 +243,8 @@ def build_records_for_source(
                 source_report_name=source_report_name,
                 relative_path=relative_path_text,
                 url=url,
-                bytes=file_path.stat().st_size,
-                modified_at=metadata["modified_at"],
+                bytes=file_stat.st_size,
+                modified_at=datetime.fromtimestamp(file_stat.st_mtime).astimezone().isoformat(),
                 report_stage="temporary" if temporary else "formal",
                 source_sha256=digest,
                 parsed_source=gc_metadata.get("parsed_source"),
