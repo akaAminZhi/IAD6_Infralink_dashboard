@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": 20,
+  "revision": 21,
   "families": {
     "MDS6|R": {
       "status": "confirmed",
@@ -257,7 +257,21 @@
           "form": ""
         },
         {
+          "key": "FB5-SEC",
+          "count": 1,
+          "optional": false,
+          "aliases": [],
+          "form": ""
+        },
+        {
           "key": "FB6-PRI",
+          "count": 1,
+          "optional": false,
+          "aliases": [],
+          "form": ""
+        },
+        {
+          "key": "FB6-SEC",
           "count": 1,
           "optional": false,
           "aliases": [],
@@ -271,6 +285,13 @@
           "form": ""
         },
         {
+          "key": "FB7-SEC",
+          "count": 1,
+          "optional": false,
+          "aliases": [],
+          "form": ""
+        },
+        {
           "key": "FB8-PRI",
           "count": 1,
           "optional": false,
@@ -278,7 +299,21 @@
           "form": ""
         },
         {
+          "key": "FB8-SEC",
+          "count": 1,
+          "optional": false,
+          "aliases": [],
+          "form": ""
+        },
+        {
           "key": "MCB1-PRI",
+          "count": 1,
+          "optional": false,
+          "aliases": [],
+          "form": ""
+        },
+        {
+          "key": "MCB1-SEC",
           "count": 1,
           "optional": false,
           "aliases": [],
@@ -300,7 +335,7 @@
         }
       ],
       "exceptions": {},
-      "confirmed_at": "2026-11-23T06:06:19-05:00",
+      "confirmed_at": "2026-12-07T07:01:20-05:00",
       "confirmed_by": "local_operator",
       "report_position_links": {
         "IAD06-PDU6-01A-5": {
