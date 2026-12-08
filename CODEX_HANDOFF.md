@@ -2,6 +2,17 @@
 
 ## Current status
 
+- **Held NETA sets show the mismatched report inline (2026-12-08, ecd197f).**
+  A set held because a report names another device keeps GC copies that are
+  byte-identical to their download in the manifest, so its other reports show
+  review results instead of "Not checked". The offending report shows a red
+  **File mismatch** status with the suggested GC name; the separate drawer
+  panel was removed and GC rename stays off for held sets. A local manifest
+  rebuild (9,101 to 9,132 records) restored GC names and reviews for the 5 held
+  devices, each with exactly one mismatch. 478 Dashboard Python tests and the
+  build passed; the full frontend run had 2 load-related failures
+  (EquipmentPage search-order timeout, LayoutPlan wheel zoom) that pass when
+  their files run alone (106/106). No dev-server screenshot was taken.
 - **NETA reports naming another device (2026-12-08).** The NETA report manifest
   publishes `wrong_device_reports` from Tracker lifecycle `ownership_review` and
   refresh inventory `ownership_errors`. The Equipment page card **Report Names
