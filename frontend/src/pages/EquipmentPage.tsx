@@ -17,6 +17,7 @@ import {
 import { EquipmentTable } from "../components/equipment/EquipmentTable";
 import type { DashboardData, NetaReportManifest } from "../types/data";
 import { getEquipmentDuplicates } from "../utils/netaDuplicates";
+import { getWrongDeviceReports } from "../utils/netaWrongDevice";
 import type { NetaReportReview, NetaReportReviewsResponse } from "../types/automation";
 import { clearPublishedNetaReviewCache, loadNetaReportReviews } from "../utils/loadNetaReportReviews";
 import { clearNetaReportReviewCache } from "../utils/automationApi";
@@ -74,6 +75,7 @@ const defaultFilters: EquipmentFiltersState = {
   cxalloyPendingOnly: false,
   netaReportFailedOnly: false,
   netaReportReviewRequiredOnly: false,
+  wrongDeviceReportOnly: false,
   duplicateReports: "",
   energizationReady: "",
   baselineIssue: "",
@@ -88,6 +90,7 @@ const quickFilterFields = {
   cxalloyPending: "cxalloyPendingOnly",
   netaReportFailed: "netaReportFailedOnly",
   netaReportReviewRequired: "netaReportReviewRequiredOnly",
+  wrongDeviceReport: "wrongDeviceReportOnly",
 } as const satisfies Record<EquipmentQuickFilter, keyof EquipmentFiltersState>;
 
 const quickFilters = Object.keys(quickFilterFields) as EquipmentQuickFilter[];
@@ -182,6 +185,9 @@ function filterEquipmentRows(
       return false;
     }
     if (filters.netaReportReviewRequiredOnly && !reviewSummary?.pendingCount) {
+      return false;
+    }
+    if (filters.wrongDeviceReportOnly && !getWrongDeviceReports(manifest, row.equipment_id).length) {
       return false;
     }
     if (
@@ -414,6 +420,10 @@ export function EquipmentPage({ data }: EquipmentPageProps) {
     }
     return { failed: failed.size, reviewRequired: reviewRequired.size };
   }, [equipmentRows, reviewSummaries]);
+  const wrongDeviceReportCount = useMemo(() => new Set(equipmentRows
+    .filter((row) => getWrongDeviceReports(data.netaReportManifest, row.equipment_id).length)
+    .map((row) => normalizeEquipmentKey(row.display_equipment_id))).size,
+  [equipmentRows, data.netaReportManifest]);
   const filteredRows = useMemo(() => {
     const rows = filterEquipmentRows(
       equipmentRows,
@@ -534,6 +544,8 @@ export function EquipmentPage({ data }: EquipmentPageProps) {
         netaReportFailedCount={netaReviewCounts.failed}
         netaReportReviewRequiredCount={netaReviewCounts.reviewRequired}
         netaReportReviewsAvailable={netaReportReviews !== null}
+        wrongDeviceReportCount={wrongDeviceReportCount}
+        wrongDeviceReportsAvailable={Array.isArray(data.netaReportManifest?.wrong_device_reports)}
         onSelectFilter={handleQuickFilter}
       />
 

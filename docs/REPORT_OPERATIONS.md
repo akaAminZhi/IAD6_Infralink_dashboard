@@ -81,6 +81,21 @@ or adopt the candidate. The next manually triggered Tracker
 formal reports. Refresh Dashboard ETL afterward so the active filenames and
 PDF links reflect the published batch.
 
+### Reports naming another device
+
+Tracker holds a device's formal report set when a report's own identifier
+(ASSET, OCR or CT test-set FILENAME) names another device, without failing the
+Daily Data Refresh. The Equipment page card **Report Names Other Device**
+(`?quickFilter=wrongDeviceReport`) filters these devices, and the Equipment
+drawer lists each file, the identifier it names and the test position this
+device still needs. Ask for a corrected report in Infralink Updates; the next
+manual refresh adopts a passing correction, and the next ETL clears the entry.
+
+`build_neta_report_manifest.py` publishes `wrong_device_reports` from Tracker's
+lifecycle `ownership_review` (organization, every formal device) and refresh
+inventory `ownership_errors` (devices the refresh scanned). An older manifest
+without the field shows the card as unavailable rather than zero.
+
 Infralink keeps a replaced main attachment, so the JC2 export still lists it
 after the refresh. `normalize_equipment.py` applies each published revision once
 (`scripts/etl/neta_report_revisions.py`): it drops main attachments present at

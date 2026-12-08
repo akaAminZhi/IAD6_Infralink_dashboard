@@ -4,6 +4,7 @@ import {
   CloudUpload,
   ClipboardCheck,
   FileWarning,
+  FileX2,
   ImageOff,
   ShieldAlert,
   TrendingUp,
@@ -23,7 +24,8 @@ export type EquipmentQuickFilter =
   | "recentNetaComplete"
   | "cxalloyPending"
   | "netaReportFailed"
-  | "netaReportReviewRequired";
+  | "netaReportReviewRequired"
+  | "wrongDeviceReport";
 
 interface EquipmentSummaryCardsProps {
   activeFilters: ReadonlySet<EquipmentQuickFilter>;
@@ -33,6 +35,8 @@ interface EquipmentSummaryCardsProps {
   netaReportFailedCount: number;
   netaReportReviewRequiredCount: number;
   netaReportReviewsAvailable: boolean;
+  wrongDeviceReportCount: number;
+  wrongDeviceReportsAvailable: boolean;
   onSelectFilter: (filter: EquipmentQuickFilter) => void;
 }
 
@@ -57,6 +61,8 @@ export function EquipmentSummaryCards({
   netaReportFailedCount,
   netaReportReviewRequiredCount,
   netaReportReviewsAvailable,
+  wrongDeviceReportCount,
+  wrongDeviceReportsAvailable,
   onSelectFilter,
 }: EquipmentSummaryCardsProps) {
   const netaHistory = historyComparison?.neta_complete ?? null;
@@ -84,6 +90,17 @@ export function EquipmentSummaryCards({
       alertClass: "text-orange-700",
       available: netaReportReviewsAvailable,
       tone: "equipment-exception-amber",
+    },
+    {
+      description: "Formal reports held until a corrected report is posted.",
+      filter: "wrongDeviceReport" as const,
+      icon: FileX2,
+      label: "Report Names Other Device",
+      value: wrongDeviceReportCount,
+      activeClass: "text-red-700",
+      alertClass: "text-red-700",
+      available: wrongDeviceReportsAvailable,
+      tone: "equipment-exception-red",
     },
     {
       description: "NETA complete equipment with local PDFs pending upload to CxAlloy.",
@@ -202,7 +219,7 @@ export function EquipmentSummaryCards({
           </button>
         </div>
 
-        <div className="grid border-t md:grid-cols-2 xl:grid-cols-5">
+        <div className="grid border-t md:grid-cols-2 xl:grid-cols-6">
           {exceptions.map((item, index) => {
             const Icon = item.icon;
             const isActive = activeFilters.has(item.filter);

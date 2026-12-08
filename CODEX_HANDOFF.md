@@ -2,6 +2,15 @@
 
 ## Current status
 
+- **NETA reports naming another device (2026-12-08).** The NETA report manifest
+  publishes `wrong_device_reports` from Tracker lifecycle `ownership_review` and
+  refresh inventory `ownership_errors`. The Equipment page card **Report Names
+  Other Device** filters them (`quickFilter=wrongDeviceReport`), and the drawer
+  lists each held file. A local manifest rebuild returned 5 devices (MDB6-01B,
+  MDB6-03D, MDB6-03F, PDU6-01B-1, PDU6-01B-6); a dev-server screenshot showed
+  the card at 5, the filtered table at 5 and the drawer panel. All 475 Dashboard
+  Python tests, 597 frontend tests and the type check passed. See
+  [report operations](docs/REPORT_OPERATIONS.md#reports-naming-another-device).
 - **CxAlloy evidence for shared PDFs (2026-12-07).** The ETL reconciles upload
   receipts that list multiple sources for one PDF. The 09:30 local snapshot
   verified 265 report contents across 12 PDU6 devices under their old CxAlloy

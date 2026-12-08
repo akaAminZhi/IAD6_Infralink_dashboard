@@ -22,11 +22,11 @@ from scripts.automation.neta_duplicates import read_snapshot
 try:
     from .json_utils import write_json as write_json_payload
     from .neta_report_revisions import read_lifecycle
-    from .schemas import NetaDuplicateAudit, NetaReportFileRecord
+    from .schemas import NetaDuplicateAudit, NetaReportFileRecord, NetaWrongDeviceEquipment
 except ImportError:
     from json_utils import write_json as write_json_payload
     from neta_report_revisions import read_lifecycle
-    from schemas import NetaDuplicateAudit, NetaReportFileRecord
+    from schemas import NetaDuplicateAudit, NetaReportFileRecord, NetaWrongDeviceEquipment
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -263,6 +263,47 @@ def build_records_for_source(
     ) not in formal_keys]
 
 
+# Tracker's neta_report_lifecycle.OWNERSHIP_ERROR prefix of a held formal set's formal_error.
+OWNERSHIP_ERROR = "Report identifies another device"
+REPORT_FIELDS = ("name", "identifier", "required_slot")
+
+
+def read_wrong_device_reports(source_directory: Path, lifecycle: dict[str, Any]) -> list[dict[str, Any]]:
+    """Formal sets held because a report's own identifier names another device.
+
+    Organization records them in the lifecycle ``ownership_review`` (all formal
+    devices); the manual completed-report refresh records them in its inventory
+    ``ownership_errors`` (devices it scanned). A corrected report posted to
+    Infralink Updates clears both.
+    """
+    devices: dict[str, dict[str, Any]] = {}
+
+    def add(device: Any, items: Any) -> None:
+        if not isinstance(device, str) or not device.strip() or not isinstance(items, list):
+            return
+        reports = devices.setdefault(device.casefold(), {"device_name": device, "reports": {}})["reports"]
+        for item in items:
+            if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip():
+                reports.setdefault(item["name"].casefold(),
+                                   {field: str(item.get(field) or "") for field in REPORT_FIELDS})
+
+    for entry in lifecycle.values():
+        if (entry.get("report_stage") == "formal" and entry.get("formal_ready") is not True
+                and str(entry.get("formal_error") or "").startswith(OWNERSHIP_ERROR)):
+            add(entry.get("unique_id"), entry.get("ownership_review"))
+    inventory_path = source_directory / "_staging" / "completed_review" / "inventory.json"
+    if inventory_path.is_file():
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        if not isinstance(inventory, dict) or not isinstance(inventory.get("devices"), dict):
+            raise ValueError(f"Invalid completed NETA inventory: {inventory_path}")
+        for entry in inventory["devices"].values():
+            if isinstance(entry, dict):
+                add(entry.get("device"), entry.get("ownership_errors"))
+    return [NetaWrongDeviceEquipment(device["device_name"], list(device["reports"].values())).to_dict()
+            for device in sorted(devices.values(), key=lambda device: device["device_name"].casefold())
+            if device["reports"]]
+
+
 def build_neta_report_manifest(tracker_root: Path | None = None) -> dict[str, Any]:
     public_links: dict[str, dict[str, Any]] = {}
     source_directories: dict[str, dict[str, Any]] = {}
@@ -334,6 +375,7 @@ def build_neta_report_manifest(tracker_root: Path | None = None) -> dict[str, An
         "public_links": public_links,
         "records": records,
         "duplicate_audit": NetaDuplicateAudit(**duplicate_audit).to_dict(),
+        "wrong_device_reports": read_wrong_device_reports(downloaded["directory"], lifecycle),
     }
 
 

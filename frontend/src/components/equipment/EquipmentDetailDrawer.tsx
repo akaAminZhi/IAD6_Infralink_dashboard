@@ -6,6 +6,7 @@ import { useDashboardResources } from "../../contexts/DashboardResourcesContext"
 import { useNetaReportManifest } from "../../contexts/NetaReportManifestContext";
 import { NetaDuplicatePanel } from "../common/NetaDuplicatePanel";
 import { NetaVersionReview } from "../common/NetaVersionReview";
+import { NetaWrongDevicePanel } from "../common/NetaWrongDevicePanel";
 import { NetaDuplicateBadge } from "../common/NetaDuplicateBadge";
 import type {
   NetaReportReview,
@@ -588,6 +589,7 @@ export function EquipmentDetailDrawer({
                   />
                   <NetaTestPositionsPanel entry={positionEntry} />
                   <EquipmentCableAtpEvidence equipment={equipment} />
+                  <NetaWrongDevicePanel equipmentId={equipment.equipment_id} />
                   <NetaDuplicatePanel key={equipment.equipment_id} equipmentId={equipment.equipment_id} />
                   <NetaVersionReview key={`versions-${equipment.equipment_id}`} equipmentId={equipment.equipment_id} />
                   {equipment.cxalloy_upload_status || equipment.cxalloy_reports != null ? (

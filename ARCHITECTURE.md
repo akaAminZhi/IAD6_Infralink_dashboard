@@ -499,6 +499,9 @@ values. Only candidate files are hashed. Original and GC links resolve through
 the existing public report index; missing public copies invalidate actions.
 The manifest adds `duplicate_audit` with explicit availability, diagnostics and
 typed group records. No equipment readiness or completion contract changes.
+It also carries `wrong_device_reports` (`NetaWrongDeviceEquipment`): formal sets
+Tracker holds because a report names another device. A missing field means an
+older manifest (unavailable); an empty list means none are held.
 
 The protected duplicate-decision POST accepts a match ID, expected revision,
 confirm/revoke action and explicit confirmation. `update_neta_duplicate_decision`

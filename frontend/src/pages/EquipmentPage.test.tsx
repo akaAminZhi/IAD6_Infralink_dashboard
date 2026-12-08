@@ -246,6 +246,37 @@ describe("EquipmentPage", () => {
     for (const entry of entries.slice(6)) expect(screen.queryByRole("cell", { name: entry.id })).not.toBeInTheDocument();
   });
 
+  it.each(["/equipment", "/equipment?quickFilter=wrongDeviceReport"])("filters equipment whose reports name another device and explains the hold (%s)", async (path) => {
+    const user = userEvent.setup();
+    const manifest = { records: [], wrong_device_reports: [{ device_name: "IAD06-MDB6-01B", reports: [
+      { name: "IAD06-MDB6-01B - NETA Test Report-02.pdf", identifier: "IAD06-MDB6-01A-FB2 PRI", required_slot: "MDB6-01B-FB2 PRI" },
+    ] }] };
+    const data = makeDashboardData({ pdms: [], netaReportManifest: manifest,
+      equipment: ["IAD06-MDB6-01B", "IAD06-MDB6-01A"].map((id) => ({ equipment_id: id, neta_complete: true, neta_test_report: "Report.pdf" })) });
+    render(<MemoryRouter initialEntries={[path]}><NetaReportManifestProvider manifest={manifest}><EquipmentPage data={data} /></NetaReportManifestProvider></MemoryRouter>);
+    const card = screen.getByText("Report Names Other Device").closest("button")!;
+    expect(card).toHaveTextContent("1");
+    if (path === "/equipment") {
+      expect(screen.getByRole("cell", { name: "IAD06-MDB6-01A" })).toBeInTheDocument();
+      await user.click(card);
+    }
+    expect(card).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("cell", { name: "IAD06-MDB6-01A" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "IAD06-MDB6-01B" }));
+    const panel = screen.getByRole("region", { name: "NETA reports naming another device" });
+    expect(panel).toHaveTextContent(
+      "IAD06-MDB6-01B - NETA Test Report-02.pdf: names IAD06-MDB6-01A-FB2 PRI; needs a report for MDB6-01B-FB2 PRI");
+  });
+
+  it("shows the wrong-device card as unavailable for an older manifest", () => {
+    const data = makeDashboardData({ pdms: [], netaReportManifest: { records: [] },
+      equipment: [{ equipment_id: "IAD06-MDB6-01B", neta_test_report: "Report.pdf" }] });
+    render(<MemoryRouter><EquipmentPage data={data} /></MemoryRouter>);
+    const card = screen.getByText("Report Names Other Device").closest("button")!;
+    expect(card).toBeDisabled();
+    expect(card).toHaveTextContent("--");
+  });
+
   beforeEach(() => {
     clearNetaReportReviewCache();
     clearPublishedNetaReviewCache();

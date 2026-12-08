@@ -230,7 +230,22 @@ export interface NetaReportManifest {
   source_directories?: Record<string, Record<string, unknown>>;
   public_links?: Record<string, Record<string, unknown>>;
   records?: NetaReportFileRecord[];
+  /** Absent in manifests published before this check existed; empty means none held. */
+  wrong_device_reports?: NetaWrongDeviceEquipment[];
   [key: string]: unknown;
+}
+
+/** A JC2 report whose own identifier names another device. */
+export interface NetaWrongDeviceReport {
+  name: string;
+  identifier: string;
+  required_slot: string;
+}
+
+/** Tracker holds this equipment's formal report set until a corrected report is posted. */
+export interface NetaWrongDeviceEquipment {
+  device_name: string;
+  reports: NetaWrongDeviceReport[];
 }
 
 export interface NetaDuplicateFile {

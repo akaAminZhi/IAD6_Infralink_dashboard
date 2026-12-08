@@ -73,6 +73,7 @@ export interface EquipmentFiltersState {
   cxalloyPendingOnly: boolean;
   netaReportFailedOnly: boolean;
   netaReportReviewRequiredOnly: boolean;
+  wrongDeviceReportOnly?: boolean;
   duplicateReports?: "" | "all" | "possible" | "confirmed";
   baselineIssue?: EquipmentBaselineFilter;
 }
@@ -175,6 +176,7 @@ export function EquipmentFilters({
     filters.cxalloyPendingOnly,
     filters.netaReportFailedOnly,
     filters.netaReportReviewRequiredOnly,
+    filters.wrongDeviceReportOnly,
     filters.duplicateReports,
     filters.energizationReady,
     filters.baselineIssue,
@@ -197,6 +199,7 @@ export function EquipmentFilters({
     cxalloyPendingOnly: "Pending CxAlloy upload",
     netaReportFailedOnly: "Failed NETA reports",
     netaReportReviewRequiredOnly: "NETA review required",
+    wrongDeviceReportOnly: "Report names other device",
     duplicateReports: "Duplicate reports",
     baselineIssue: "Report baseline",
   };
@@ -396,6 +399,12 @@ export function EquipmentFilters({
                 }
               >
                 NETA reports requiring review
+              </ToggleButton>
+              <ToggleButton
+                active={Boolean(filters.wrongDeviceReportOnly)}
+                onClick={() => update({ wrongDeviceReportOnly: !filters.wrongDeviceReportOnly })}
+              >
+                Report names other device
               </ToggleButton>
             </div>
           </div>

@@ -161,3 +161,32 @@ def test_conflicting_public_directory_requires_correct_target(tmp_path):
     source.mkdir()
     with pytest.raises(ValueError, match="different location"):
         builder.create_public_directory_link(public, source)
+
+
+def test_wrong_device_reports_merge_held_lifecycle_and_refresh_inventory(tracker):
+    blocked = {"name": "Report-02.pdf", "identifier": "IAD06-MDB6-01A-FB2 PRI", "required_slot": "MDB6-01B-FB2 PRI"}
+    error = "Report identifies another device: IAD06-MDB6-01A-FB2 PRI. Refresh completed NETA reports."
+    path = tracker / "downloads/neta_reports/neta_lifecycle.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 1, "devices": {
+        "iad06-mdb6-01b": {"unique_id": "IAD06-MDB6-01B", "report_stage": "formal", "formal_ready": False,
+                           "formal_error": error, "ownership_review": [blocked]},
+        # Stale records behind another error or a ready set are not shown.
+        "iad06-mdb6-03d": {"unique_id": "IAD06-MDB6-03D", "report_stage": "formal", "formal_ready": False,
+                           "formal_error": "Unverified formal attachments: a.pdf", "ownership_review": [blocked]},
+        "iad06-mdb6-03f": {"unique_id": "IAD06-MDB6-03F", "report_stage": "formal", "formal_ready": True,
+                           "formal_error": error, "ownership_review": [blocked]},
+    }}), encoding="utf-8")
+    inventory = tracker / "downloads/neta_reports/_staging/completed_review/inventory.json"
+    inventory.parent.mkdir(parents=True)
+    inventory.write_text(json.dumps({"version": 1, "devices": {
+        "iad06-mdb6-01b": {"device": "IAD06-MDB6-01B", "ownership_errors": [
+            {**blocked, "name": "REPORT-02.pdf"},
+            {"name": "Report-05.pdf", "identifier": "IAD06-MDB6-01A-FB5 PRI", "required_slot": "MDB6-01B-FB5 PRI"}]},
+        "iad06-pdu6-01b-6": {"device": "IAD06-PDU6-01B-6", "ownership_errors": []},
+    }}), encoding="utf-8")
+    assert builder.build_neta_report_manifest()["wrong_device_reports"] == [{
+        "device_name": "IAD06-MDB6-01B",
+        "reports": [blocked, {"name": "Report-05.pdf", "identifier": "IAD06-MDB6-01A-FB5 PRI",
+                              "required_slot": "MDB6-01B-FB5 PRI"}],
+    }]

@@ -234,6 +234,17 @@ class NetaDuplicateAudit(SchemaRecord):
 
 
 @dataclass(slots=True)
+class NetaWrongDeviceEquipment(SchemaRecord):
+    """A formal report set Tracker holds because a report identifies another device.
+
+    Each report has ``name`` (JC2 attachment), ``identifier`` (as read from the PDF)
+    and ``required_slot`` (the test position this device still needs).
+    """
+    device_name: str
+    reports: list[dict[str, str]] = field(default_factory=list)
+
+
+@dataclass(slots=True)
 class NetaPositionReport(SchemaRecord):
     """One GC device report reduced to a canonical test-position key."""
     equipment_id: str
