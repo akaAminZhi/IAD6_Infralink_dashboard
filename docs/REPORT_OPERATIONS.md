@@ -93,6 +93,11 @@ not merge report names itself.
 
 Refresh from local evidence with `python scripts/etl/build_cxalloy_report_status.py`
 or the standard ETL. Equipment details show equipment and cable reports separately.
+After editing the Tracker's `config/upload_cxalloy_reports.yaml`, run that refresh
+and reload the dashboard. The builder publishes the default equipment-report and
+cable-report exclusions from the Tracker configuration. Rebuild the scope after
+regenerating Layout cable endpoints independently. The standard ETL builds both
+in order.
 The Equipment table shows equipment and cable file counts by upload status.
 **Upload not verified** means the available upload evidence could not verify
 the current PDF. The detail drawer shows the evidence snapshot time when
@@ -105,8 +110,10 @@ Supporting images and legacy PDFs derived from them are excluded. Cable PDFs use
 LV/MV metadata from the GC rename manifest, including shared PDFs and filenames
 without a cable prefix. Legacy package-only records show status without file counts.
 
-**Pending CxAlloy Upload** on Overview and Equipment requires an eligible,
-tracked asset with explicit NETA completion and at least one pending local PDF.
+**Pending CxAlloy Upload** on Overview and Equipment requires a tracked asset
+with explicit NETA completion and at least one pending local PDF in scope for
+its report kind. Equipment connected-cable counts use the same published
+cable-report scope and the readiness-specific endpoint exclusions.
 For older records without file-level evidence, it requires a pending package
 with a positive available-PDF count. Previously uploaded equipment can qualify
 when another PDF is pending. Individual PDF status is independent of NETA

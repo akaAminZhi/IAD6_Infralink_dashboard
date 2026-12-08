@@ -48,10 +48,11 @@ daily evidence, external links and ATP/NETA PDF previews. Unplaced and
 one-ended connections stay included. Equipment no longer loads EPS test items
 for this page; the EPS Test Execution page retains them.
 The Equipment table, detail drawer and energization readiness filter share the
-same cable scope and test/report totals. Connections to `UPP6`, `TX-UPP6`,
-`CUPP6` and `TX-CUPP6` count in every zone. Unknown endpoints are retained.
-A cable is excluded if either endpoint is `AHU6` or is `UPS6` outside the first
-R zone (`UPS6-R` and `UPS6-01R` count).
+same cable scope and test/report totals. Tracker's upload configuration supplies
+the cable-report scope, which currently includes `CUPP6` and `TX-CUPP6` in every
+zone. A cable is excluded if either endpoint is outside that scope, is `AHU6`,
+or is `UPS6` outside the first R zone (`UPS6-R` and `UPS6-01R` count).
+Unknown endpoints are retained.
 Excluded counts remain visible. Cable and remote-equipment names
 are selectable text with a pointer cursor. Clicking the remote name or cable ID
 opens a separate floating inspector beside the list, with an on-screen overlay
@@ -157,19 +158,19 @@ Static deployments need the generated dataset along with rebuilt application cod
 
 ## Pending CxAlloy uploads
 
-`UPP6` panels and `TX-UPP6` transformers are eligible for CxAlloy upload and
-appear in the pending-upload counts and filters when they meet the rules below.
-`CUPP6` and `TX-CUPP6` are excluded unless the first zone is `R`
-or digits followed by `R`, matching the Tracker's default upload scope.
-For example, `IAD06-CUPP6-04F-3` is excluded while `IAD06-CUPP6-04R-3`
-remains eligible. Project prefixes and case do not affect this rule.
+Tracker's `config/upload_cxalloy_reports.yaml` supplies the scope for equipment
+reports and cable PDFs. Under the current defaults, `CUPP6` and `TX-CUPP6`
+equipment PDFs are eligible in the first R zone. Cable PDFs for those families
+are eligible in every zone. Project prefixes and case do not affect this rule.
 
 Overview and Equipment use the same deduplicated pending-upload count and filter:
 the equipment must be tracked, have `neta_complete === true`, and contain at
-least one local PDF whose file status is `pending`. A new pending cable still
+least one local PDF whose file status is `pending` and whose report kind is in
+the published scope. A new pending cable still
 qualifies when the equipment report is uploaded. Missing-only, review-only,
 uploaded-only and empty file inventories do not qualify. Legacy manifests need
-a pending package and positive available-PDF count. Attachment-based cable
+a pending package, positive available-PDF count and equipment-report eligibility.
+Attachment-based cable
 completion alone does not replace the explicit completion flag for this filter.
 Overview loads the equipment dataset to include standalone assets consistently
 with Equipment. Per-file badges and upload behavior are unchanged.

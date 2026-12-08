@@ -152,10 +152,10 @@ def build_pipeline_steps(input_files: dict[str, str]) -> list[tuple[str, Callabl
             "build_data_quality_report.py",
             lambda: build_data_quality_report.run_build(input_files),
         ),
-        ("build_cxalloy_report_status.py", build_cxalloy_report_status.main),
         ("build_issue_attachment_manifest.py", build_issue_attachment_manifest.main),
         ("build_power_plan.py", build_power_plan.main),
         ("build_layout_plan.py", build_layout_plan.main),
+        ("build_cxalloy_report_status.py", build_cxalloy_report_status.main),
         ("build_infralink_equipment_links.py", build_infralink_equipment_links.run_build),
         ("build_cxalloy_equipment_links.py", build_cxalloy_equipment_links.run_build),
     ]

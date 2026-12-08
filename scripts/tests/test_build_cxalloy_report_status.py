@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from scripts.etl.build_cxalloy_report_status import build_cxalloy_report_status
+from scripts.etl import cxalloy_upload_scope
+from scripts.etl.build_cxalloy_report_status import build_cxalloy_report_status, get_tracker_root
 
 
 def write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, str]]) -> None:
@@ -27,6 +28,44 @@ def uploader_group_hash(paths: list[Path]) -> str:
         digest.update(file_hash.encode("ascii"))
         digest.update(b"\0")
     return digest.hexdigest()
+
+
+def test_upload_scope_follows_tracker_config_for_reports_and_layout_endpoints(tmp_path, monkeypatch):
+    uploader = cxalloy_upload_scope.tracker_uploader(get_tracker_root())
+    monkeypatch.setattr(cxalloy_upload_scope, "tracker_uploader", lambda root: uploader)
+    config = tmp_path / "config" / "upload_cxalloy_reports.yaml"
+    config.parent.mkdir()
+    settings = {
+        "exclude": [{"family_except_r": "CUPP6"}, {"family_except_r": "TX-CUPP6"}, "CUPP6-02F-*"],
+        "allow_cable_only": True,
+        "cable_only_for_excluded_families": ["CUPP6-*", "TX-CUPP6-*"],
+    }
+    config.write_text(json.dumps(settings), encoding="utf-8")
+    rename = tmp_path / "rename.csv"
+    row = {"device_name": "IAD06-CUPP6-04F-3", "output_path": "report.pdf", "status": "copied"}
+    write_csv(rename, list(row), [row])
+    layout = tmp_path / "layout.json"
+    layout.write_text(json.dumps({"cables": [
+        {"source_equipment_key": " iad6-tx-cupp6-01a-1 ", "target_equipment_key": "CUPP6-01R"},
+        {"source_equipment_key": "CUPP6-02F-1", "target_equipment_key": None},
+    ]}), encoding="utf-8")
+
+    payload = build_cxalloy_report_status(rename, tmp_path / "upload.csv", tmp_path, layout_manifest=layout)
+    assert payload["upload_scope"] == {
+        "equipment_reports_excluded": ["cupp6-02f-1", "cupp6-04f-3", "tx-cupp6-01a-1"],
+        "cable_reports_excluded": ["cupp6-02f-1"],
+    }
+    assert payload["records"][0]["upload_status"] == "missing_pdf"
+
+    settings["cable_only_for_excluded_families"] = ["TX-CUPP6-*"]
+    config.write_text(json.dumps(settings), encoding="utf-8")
+    payload = build_cxalloy_report_status(rename, tmp_path / "upload.csv", tmp_path, layout_manifest=layout)
+    assert payload["upload_scope"]["cable_reports_excluded"] == ["cupp6-02f-1", "cupp6-04f-3"]
+
+    settings["allow_cable_only"] = False
+    config.write_text(json.dumps(settings), encoding="utf-8")
+    payload = build_cxalloy_report_status(rename, tmp_path / "upload.csv", tmp_path, layout_manifest=layout)
+    assert payload["upload_scope"]["cable_reports_excluded"] == payload["upload_scope"]["equipment_reports_excluded"]
 
 
 @pytest.mark.parametrize("stage,batch", [("temporary", "batch-1"), ("temporary", ""), ("formal", "batch-2")])

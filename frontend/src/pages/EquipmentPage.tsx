@@ -321,7 +321,9 @@ export function EquipmentPage({ data }: EquipmentPageProps) {
   const [netaReviewsEditable, setNetaReviewsEditable] = useState(false);
   const [netaReviewsReload, setNetaReviewsReload] = useState(0);
   const deferredFilters = useDeferredValue(filters);
-  const cableIndex = useMemo(() => buildConnectedCableIndex(data.layoutPlanManifest, data.netaReportManifest), [data.layoutPlanManifest, data.netaReportManifest]);
+  const uploadScope = data.cxalloyReportStatus?.upload_scope;
+  const cableIndex = useMemo(() => buildConnectedCableIndex(data.layoutPlanManifest, data.netaReportManifest, uploadScope),
+    [data.layoutPlanManifest, data.netaReportManifest, uploadScope]);
 
   useEffect(() => {
     let cancelled = false;

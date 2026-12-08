@@ -1,5 +1,6 @@
-import type { LayoutCableRecord, LayoutPlanManifest, NetaReportManifest } from "../types/data";
+import type { CxalloyUploadScope, LayoutCableRecord, LayoutPlanManifest, NetaReportManifest } from "../types/data";
 import { hasInfralinkCableTestReport, layoutCableTestState, parseCableAttachmentNames } from "./cableTestUtils";
+import { indexCxalloyUploadScope } from "./cxalloyUploadScope";
 import { requiresEquipmentTestTracking } from "./equipmentTrackingUtils";
 import { isCableEquipment, type FlattenedEquipmentRow } from "./equipmentUtils";
 
@@ -32,12 +33,14 @@ function isExcludedCableEndpoint(key: string): boolean {
 /** Apply Equipment cable scope once to Layout connections, including unresolved and unplaced endpoints. */
 export function buildConnectedCableIndex(
   layout: LayoutPlanManifest | null | undefined, reports: NetaReportManifest | null,
+  uploadScope?: CxalloyUploadScope,
 ): ConnectedCableIndex | null {
   if (!Array.isArray(layout?.cables)) return null;
+  const isUploadExcluded = indexCxalloyUploadScope(uploadScope);
   const connections = new Map<string, { cables: LayoutCableRecord[]; excludedCount: number }>();
   for (const cable of layout.cables) {
     const endpoints = [cable.source_equipment_key, cable.target_equipment_key].map(connectedEquipmentKey);
-    const excluded = endpoints.some(isExcludedCableEndpoint);
+    const excluded = endpoints.some((key) => isExcludedCableEndpoint(key) || isUploadExcluded(key, "cable"));
     for (const key of new Set(endpoints.filter(Boolean))) {
       const scope = connections.get(key) ?? { cables: [], excludedCount: 0 };
       if (excluded) scope.excludedCount += 1;

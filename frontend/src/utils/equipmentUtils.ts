@@ -16,7 +16,7 @@ import { requiresEquipmentTestTracking } from "./equipmentTrackingUtils";
 import { isOpenIssue } from "./issueUtils";
 import { hasInfralinkCableTestReport, parseCableAttachmentNames } from "./cableTestUtils";
 import { getNetaReportNames } from "./netaReports";
-import { isDefaultCxalloyUploadExcluded } from "./cxalloyUploadScope";
+import { indexCxalloyUploadScope } from "./cxalloyUploadScope";
 
 export { getNetaReportNames };
 
@@ -58,6 +58,7 @@ export interface FlattenedEquipmentRow {
   cxalloy_report_names: string[];
   cxalloy_missing_report_names: string[];
   cxalloy_reports?: CxalloyReportFileStatus[] | null;
+  cxalloy_scope_excluded?: Record<CxalloyReportFileStatus["report_kind"], boolean>;
   cxalloy_last_attempt_status: string | null;
   cxalloy_last_attempt_error: string | null;
   cxalloy_last_attempt_at: string | null;
@@ -151,7 +152,8 @@ function buildCxalloyStatusIndex(
   return index;
 }
 
-function cxalloyFields(record: CxalloyReportStatusRecord | undefined) {
+function cxalloyFields(record: CxalloyReportStatusRecord | undefined, isExcluded: ReturnType<typeof indexCxalloyUploadScope>) {
+  const target = record?.target_equipment ?? record?.equipment_id;
   return {
     cxalloy_upload_status: record?.upload_status ?? null,
     cxalloy_expected_report_count: record?.expected_report_count ?? 0,
@@ -159,6 +161,7 @@ function cxalloyFields(record: CxalloyReportStatusRecord | undefined) {
     cxalloy_report_names: record?.report_names ?? [],
     cxalloy_missing_report_names: record?.missing_report_names ?? [],
     cxalloy_reports: record?.reports ?? null,
+    cxalloy_scope_excluded: { equipment: isExcluded(target, "equipment"), cable: isExcluded(target, "cable") },
     cxalloy_last_attempt_status: firstText(record?.last_attempt_status),
     cxalloy_last_attempt_error: firstText(record?.last_attempt_error),
     cxalloy_last_attempt_at: firstText(record?.last_attempt_at),
@@ -220,6 +223,7 @@ export function flattenEquipmentFromPdms(
   const casesIndex = buildCasesIndex(caseRecords);
   const epsTestItemIndex = buildEpsTestItemIndex(epsTestItems);
   const cxalloyStatusIndex = buildCxalloyStatusIndex(cxalloyReportStatus);
+  const isUploadExcluded = indexCxalloyUploadScope(cxalloyReportStatus?.upload_scope);
   const rows: FlattenedEquipmentRow[] = [];
 
   pdms.forEach((pdm, pdmIndex) => {
@@ -265,7 +269,7 @@ export function flattenEquipmentFromPdms(
         feeder_cable_atp: firstText(enrichment?.feeder_cable_atp, equipment.feeder_cable_atp),
         feeder_tested_at: firstText(enrichment?.feeder_tested_at, equipment.feeder_tested_at),
         neta_report_status: firstText(equipment.neta_report_status),
-        ...cxalloyFields(cxalloyStatus),
+        ...cxalloyFields(cxalloyStatus, isUploadExcluded),
         cases,
         eps_test_items: getIndexedEpsTestItems(epsTestItemIndex, [
           equipment.equipment_id,
@@ -322,7 +326,7 @@ export function flattenEquipmentFromPdms(
         feeder_cable_atp: firstText(equipment.feeder_cable_atp),
         feeder_tested_at: firstText(equipment.feeder_tested_at),
         neta_report_status: null,
-        ...cxalloyFields(cxalloyStatus),
+        ...cxalloyFields(cxalloyStatus, isUploadExcluded),
         cases,
         eps_test_items: getIndexedEpsTestItems(epsTestItemIndex, [
           equipment.equipment_id,
@@ -396,13 +400,13 @@ export function hasMissingNetaReport(equipment: FlattenedEquipmentRow): boolean 
 
 export function hasPendingCxalloyReport(equipment: FlattenedEquipmentRow): boolean {
   if (!requiresEquipmentTestTracking(equipment) || equipment.neta_complete !== true) return false;
-  if ([equipment.equipment_id, equipment.display_equipment_id, equipment.source_equipment_label]
-    .some(isDefaultCxalloyUploadExcluded)) return false;
   if (equipment.cxalloy_reports != null) {
-    return equipment.cxalloy_reports.some((report) => report.upload_status === "pending");
+    return equipment.cxalloy_reports.some((report) =>
+      report.upload_status === "pending" && !equipment.cxalloy_scope_excluded?.[report.report_kind]);
   }
   // Legacy manifests lack file-level evidence; require a pending package with local PDFs.
-  return equipment.cxalloy_upload_status === "pending" && equipment.cxalloy_available_report_count > 0;
+  return !equipment.cxalloy_scope_excluded?.equipment &&
+    equipment.cxalloy_upload_status === "pending" && equipment.cxalloy_available_report_count > 0;
 }
 
 export function getPendingCxalloyEquipmentCount(equipmentRows: FlattenedEquipmentRow[]): number {

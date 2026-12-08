@@ -93,7 +93,9 @@ describe("EquipmentPage", () => {
     const cable = makeLayoutCable({ feeder_cable_atp_names: ["ATP.pdf"], feeder_cable_atp_files: [
       { file_name: "ATP.pdf", relative_path: "cable/ATP.pdf", url: "/feeder-cable-atp/cable/ATP.pdf" },
     ] });
-    const data = makeDashboardData({ equipment: [
+    const data = makeDashboardData({ cxalloyReportStatus: {
+      upload_scope: { equipment_reports_excluded: ["tx-cupp6-01a"], cable_reports_excluded: [] },
+    }, equipment: [
       { equipment_id: "IAD06-EQ-1", neta_complete: true, neta_test_report: "Equipment.pdf" },
       { equipment_id: "IAD06-EQ-2", neta_complete: false },
       { equipment_id: "IAD06-EQ-3", neta_complete: true },
@@ -226,17 +228,21 @@ describe("EquipmentPage", () => {
     ];
     const data = makeDashboardData({ pdms: [],
       equipment: entries.map((entry) => ({ equipment_id: entry.id, neta_complete: entry.complete, neta_test_report: "Report.pdf" })),
-      cxalloyReportStatus: { records: entries.map((entry) => ({ equipment_id: entry.id, upload_status: "pending", reports: [
-        { report_name: "Report.pdf", report_kind: "equipment", upload_status: entry.status },
-      ] })) },
+      cxalloyReportStatus: {
+        upload_scope: { equipment_reports_excluded: ["cupp6-04f-3", "tx-cupp6-01a-1"], cable_reports_excluded: [] },
+        records: entries.map((entry) => ({ equipment_id: entry.id, upload_status: "pending", reports: [
+          { report_name: "Report.pdf", report_kind: "equipment", upload_status: entry.status },
+          ...(entry.id === "IAD06-CUPP6-04F-3" ? [{ report_name: "Cable.pdf", report_kind: "cable" as const, upload_status: "pending" as const }] : []),
+        ] })),
+      },
     });
     render(<MemoryRouter initialEntries={[path]}><EquipmentPage data={data} /></MemoryRouter>);
     const card = screen.getByText("Pending CxAlloy Upload").closest("button")!;
-    expect(card).toHaveTextContent("5");
+    expect(card).toHaveTextContent("6");
     if (path === "/equipment") await user.click(card);
     expect(screen.getByRole("cell", { name: "EQ-PENDING" })).toBeInTheDocument();
-    for (const entry of entries.slice(0, 5)) expect(screen.getByRole("cell", { name: entry.id })).toBeInTheDocument();
-    for (const entry of entries.slice(5)) expect(screen.queryByRole("cell", { name: entry.id })).not.toBeInTheDocument();
+    for (const entry of entries.slice(0, 6)) expect(screen.getByRole("cell", { name: entry.id })).toBeInTheDocument();
+    for (const entry of entries.slice(6)) expect(screen.queryByRole("cell", { name: entry.id })).not.toBeInTheDocument();
   });
 
   beforeEach(() => {

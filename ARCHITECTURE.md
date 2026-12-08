@@ -58,7 +58,7 @@ The automation runner owns recovery when publication fails after a write.
 | Cable test evidence and equipment energization readiness | [`cableTestUtils.ts`](frontend/src/utils/cableTestUtils.ts) owns cable test evidence. [`connectedCables.ts`](frontend/src/utils/connectedCables.ts) owns the Equipment cable scope, shared counts and readiness. |
 | Layout 2.5D cable energization display | [`layoutPlanUtils.ts`](frontend/src/utils/layoutPlanUtils.ts) uses the effective statuses of both resolved endpoints or an active manual cable record. [`layout_energization.py`](scripts/automation/layout_energization.py) owns cable eligibility for local writes and ETL publication. |
 | KPR lifecycle | [`equipment_lifecycle.json`](config/equipment_lifecycle.json) and [`build_kpr_summary.py`](scripts/etl/build_kpr_summary.py) |
-| CxAlloy status and pending equipment | [`build_cxalloy_report_status.py`](scripts/etl/build_cxalloy_report_status.py) publishes file evidence. [`equipmentUtils.ts`](frontend/src/utils/equipmentUtils.ts) applies the shared Overview/Equipment filter. |
+| CxAlloy status and pending equipment | [`build_cxalloy_report_status.py`](scripts/etl/build_cxalloy_report_status.py) publishes file evidence and the upload scope derived by [`cxalloy_upload_scope.py`](scripts/etl/cxalloy_upload_scope.py) from Tracker's `config/upload_cxalloy_reports.yaml`. [`equipmentUtils.ts`](frontend/src/utils/equipmentUtils.ts) applies the shared Overview/Equipment filter. |
 
 Closed case statuses are `closed`, `complete`, `completed`, `cancelled`,
 `canceled`, `void`, and `resolved`, after trimming and ignoring case. Cases
@@ -118,7 +118,8 @@ explicit dependency map in `frontend/src/utils/dashboardResources.ts`:
 - Overview includes equipment records so its pending CxAlloy metric covers
   standalone assets as well as PDM equipment. It shares Equipment's pending
   predicate: tracked, explicit NETA Complete, and at least one pending local
-  PDF. File-level evidence takes precedence; legacy pending packages require
+  PDF in the published scope for its report kind. File-level evidence takes
+  precedence; legacy pending packages use equipment-report scope and require
   positive available-file counts. Broad upload-manifest summary totals are not
   used for this dashboard metric; per-file upload evidence remains unchanged.
 - PDMs waits only for PDM records and EPS PDM execution; its equipment section
@@ -129,10 +130,10 @@ explicit dependency map in `frontend/src/utils/dashboardResources.ts`:
   optional `IAD06-` prefix normalization. Its energization readiness requires
   explicit equipment NETA completion and every connected cable tested with an
   ATP/NETA report. The Equipment cable index applies the scope once, and the
-  table, detail drawer and readiness filter share its results. Connections to
-  UPP6, TX-UPP6, CUPP6 and TX-CUPP6 count in every zone. A cable is excluded if
-  either endpoint is AHU6 or is UPS6 with a first zone other than `R` or digits
-  followed by `R`. If every known connection is excluded, cable requirements
+  table, detail drawer and readiness filter share its results. It uses the
+  published cable-report exclusions plus the Equipment-specific AHU6 and
+  non-R-zone UPS6 exclusions. An exclusion at either endpoint applies to the
+  connection. If every known connection is excluded, cable requirements
   are satisfied. Missing cable scope leaves readiness unconfirmed.
   Shared Layout test rules
   and report evidence are reused without changing existing NETA quality metrics.
@@ -472,6 +473,14 @@ CxAlloy upload status.
   when the contract uses them. Keep metadata and row ordering stable where
   callers rely on them. Exercise the normal producer and consumer in addition
   to unit coverage of the changed decision.
+
+`cxalloy_report_status.json` can carry `upload_scope`, with
+`equipment_reports_excluded` and `cable_reports_excluded` lists of normalized
+IDs. The status builder runs after Layout and uses the Tracker's configuration
+and matching functions to evaluate report targets and physical cable endpoints.
+The lists can be explicitly empty. Older manifests and refreshes without the
+Tracker configuration use the available evidence with no published family
+exclusions. File verification status is independent of the upload scope.
 
 ## NETA duplicate evidence and decisions
 

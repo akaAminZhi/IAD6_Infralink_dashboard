@@ -15,8 +15,10 @@ from pathlib import Path, PureWindowsPath
 from typing import Any, Iterable
 
 try:
+    from .cxalloy_upload_scope import build_upload_scope
     from .json_utils import file_metadata, write_json as write_json_payload
 except ImportError:
+    from cxalloy_upload_scope import build_upload_scope
     from json_utils import file_metadata, write_json as write_json_payload
 
 
@@ -409,6 +411,7 @@ def build_cxalloy_report_status(
     tracker_root: Path,
     prior_status_manifest: Path | None = None,
     hash_cache: FileHashCache | None = None,
+    layout_manifest: Path | None = None,
 ) -> dict[str, Any]:
     try:
         from .cxalloy_upload_plan import ReportEvidence, plan_upload
@@ -428,6 +431,14 @@ def build_cxalloy_report_status(
                 or source_suffix in IMAGE_SUFFIXES):
             continue
         grouped_rows[device_name].append(row)
+
+    layout = read_status_payload(layout_manifest)
+    endpoints = {
+        clean(cable.get(field))
+        for cable in layout.get("cables") or []
+        for field in ("source_equipment_key", "target_equipment_key")
+    }
+    scope = build_upload_scope(tracker_root, endpoints.union(grouped_rows))
 
     upload_rows = read_csv_rows(upload_manifest)
     uploads_by_target: dict[str, list[dict[str, str]]] = defaultdict(list)
@@ -577,6 +588,7 @@ def build_cxalloy_report_status(
 
     return {
         "generated_at": datetime.now().astimezone().isoformat(),
+        **({"upload_scope": scope} if scope is not None else {}),
         "source_files": {
             "rename_manifest": file_metadata(rename_manifest) if rename_manifest.exists() else None,
             "upload_manifest": file_metadata(upload_manifest) if upload_manifest.exists() else None,
@@ -612,7 +624,10 @@ def main(rehash: bool | None = None) -> None:
         tracker_root,
         prior_status_manifest=OUTPUT_PATH,
         hash_cache=hash_cache,
+        layout_manifest=DATA_DIR / "layout_plan.json",
     )
+    if "upload_scope" not in payload:
+        print(f"Warning: CxAlloy upload scope unavailable. Check {tracker_root / 'config' / 'upload_cxalloy_reports.yaml'}")
     write_json_payload(OUTPUT_PATH, payload)
     hash_cache.save()
     summary = payload["summary"]

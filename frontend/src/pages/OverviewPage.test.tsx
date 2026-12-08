@@ -61,11 +61,13 @@ describe("OverviewPage", () => {
         { equipment_id: "EQ-REVIEW", neta_complete: true },
         { equipment_id: "EQ-MISSING", neta_complete: true },
       ],
-      cxalloyReportStatus: { summary: { pending_equipment: 999 }, records: [
+      cxalloyReportStatus: { summary: { pending_equipment: 999 },
+        upload_scope: { equipment_reports_excluded: ["cupp6-04f-3", "tx-cupp6-01a-1"], cable_reports_excluded: [] }, records: [
         ...["EQ-PDM", "EQ-STANDALONE", "EQ-INCOMPLETE", "IAD06-TX-UPP6-01A", "IAD06-UPP6-01A",
-          "IAD06-CUPP6-04F-3", "IAD06-TX-CUPP6-01A-1", "IAD06-CUPP6-04R-3"].map((equipment_id) => ({ equipment_id, upload_status: "pending" as const,
+          "IAD06-TX-CUPP6-01A-1", "IAD06-CUPP6-04R-3"].map((equipment_id) => ({ equipment_id, upload_status: "pending" as const,
           reports: [{ report_name: "Report.pdf", report_kind: "equipment" as const, upload_status: "pending" as const }],
         })),
+        { equipment_id: "IAD06-CUPP6-04F-3", upload_status: "pending", reports: [{ report_name: "Cable.pdf", report_kind: "cable", upload_status: "pending" }] },
         { equipment_id: "EQ-REVIEW", upload_status: "pending", reports: [{ report_name: "Review.pdf", report_kind: "equipment", upload_status: "review_required" }] },
         { equipment_id: "EQ-MISSING", upload_status: "missing_pdf", reports: [{ report_name: "Missing.pdf", report_kind: "equipment", upload_status: "missing_pdf" }] },
       ] },
@@ -75,7 +77,7 @@ describe("OverviewPage", () => {
       <Route path="/equipment" element={<LocationProbe />} />
     </Routes></MemoryRouter>);
     const button = screen.getByRole("button", { name: /Pending CxAlloy report upload/ });
-    expect(button).toHaveTextContent("5");
+    expect(button).toHaveTextContent("6");
     expect(button).not.toHaveTextContent("999");
     await user.click(button);
     expect(screen.getByTestId("location")).toHaveTextContent("/equipment?quickFilter=cxalloyPending");

@@ -291,9 +291,15 @@ export interface CxalloyReportStatusRecord {
   last_attempt_at?: string | null;
 }
 
+export interface CxalloyUploadScope {
+  equipment_reports_excluded: string[];
+  cable_reports_excluded: string[];
+}
+
 export interface CxalloyReportStatusManifest {
   generated_at?: string;
   source_files?: SourceFileMap;
+  upload_scope?: CxalloyUploadScope;
   summary?: {
     equipment_with_gc_reports?: number;
     uploaded_equipment?: number;
