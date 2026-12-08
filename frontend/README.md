@@ -47,14 +47,12 @@ see remote endpoints, tested/failed/unconfirmed counts, report availability,
 daily evidence, external links and ATP/NETA PDF previews. Unplaced and
 one-ended connections stay included. Equipment no longer loads EPS test items
 for this page; the EPS Test Execution page retains them.
-`UPP6` panel and `TX-UPP6` transformer connections count toward the Equipment
-cable list, test/report totals and energization readiness. The cable scope uses
-the uploader's default exclusions for `CUPP6` and `TX-CUPP6` outside the first
-R zone. Unknown endpoints are retained. The Equipment page also excludes every
-AHU6 connection and UPS6 connections outside the first R zone (UPS6-R / UPS6-01R
-remain).
-These additions apply to either endpoint without changing uploader defaults or
-global tracking exclusions. Excluded counts remain visible. Cable and remote-equipment names
+The Equipment table, detail drawer and energization readiness filter share the
+same cable scope and test/report totals. Connections to `UPP6`, `TX-UPP6`,
+`CUPP6` and `TX-CUPP6` count in every zone. Unknown endpoints are retained.
+A cable is excluded if either endpoint is `AHU6` or is `UPS6` outside the first
+R zone (`UPS6-R` and `UPS6-01R` count).
+Excluded counts remain visible. Cable and remote-equipment names
 are selectable text with a pointer cursor. Clicking the remote name or cable ID
 opens a separate floating inspector beside the list, with an on-screen overlay
 on narrow displays. There is no separate arrow. Dragging the ID selects it

@@ -98,7 +98,7 @@ describe("EquipmentPage", () => {
       { equipment_id: "IAD06-EQ-2", neta_complete: false },
       { equipment_id: "IAD06-EQ-3", neta_complete: true },
     ], layoutPlanManifest: makeLayoutManifest([cable, makeLayoutCable({
-      cable_id: "FDR-IAD06-EQ-1-IAD06-TX-UPP6-01A", target_equipment_key: "TX-UPP6-01A", eps_daily_test_status: "failed",
+      cable_id: "FDR-IAD06-EQ-1-IAD06-TX-CUPP6-01A", target_equipment_key: "TX-CUPP6-01A", eps_daily_test_status: "failed",
     }), makeLayoutCable({ cable_id: "FDR-EQ-1-UPS6-01A", target_equipment_key: "UPS6-01A", eps_daily_test_status: "failed" }),
     makeLayoutCable({ cable_id: "FDR-EQ-1-AHU6-01R", target_equipment_key: "AHU6-01R", eps_daily_test_status: "failed" })]) });
     render(<MemoryRouter><EquipmentPage data={data} /></MemoryRouter>);
@@ -112,7 +112,7 @@ describe("EquipmentPage", () => {
     expect(list).toHaveTextContent("Test failed: 1");
     expect(list).toHaveTextContent("With reports: 1/2");
     expect(list).toHaveTextContent("2 connection(s) excluded");
-    expect(list).toHaveTextContent("TX-UPP6-01A");
+    expect(list).toHaveTextContent("TX-CUPP6-01A");
     expect(list).not.toHaveTextContent("UPS6-01A");
     expect(list).not.toHaveTextContent("AHU6-01R");
     const cableName = within(list).getByText(cable.cable_id, { exact: true });
@@ -127,7 +127,9 @@ describe("EquipmentPage", () => {
     await user.click(within(row).getByRole("button", { name: "2 cables" }));
     await user.click(within(row).getByRole("button", { name: "IAD06-EQ-1" }));
     expect(screen.getByRole("region", { name: "Energization readiness" })).toHaveTextContent("1/2 connected cables tested with reports; 1 failed");
-    expect(screen.getByRole("region", { name: "Connected cables" })).toHaveTextContent(cable.cable_id);
+    const detailList = screen.getByRole("region", { name: "Connected cables" });
+    expect(detailList).toHaveTextContent(cable.cable_id);
+    expect(detailList).toHaveTextContent("TX-CUPP6-01A");
     expect(screen.queryByText("EPS Test Execution")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Close equipment detail" }));
     await user.click(screen.getByRole("button", { name: /More filters/ }));
@@ -174,7 +176,7 @@ describe("EquipmentPage", () => {
   it("shows no cable requirements when every connection is excluded", async () => {
     const user = userEvent.setup();
     const data = makeDashboardData({ equipment: [{ equipment_id: "IAD06-EQ-1", neta_complete: true }],
-      layoutPlanManifest: makeLayoutManifest([makeLayoutCable({ target_equipment_key: "CUPP6-01A-1" })]) });
+      layoutPlanManifest: makeLayoutManifest([makeLayoutCable({ target_equipment_key: "AHU6-01A-1" })]) });
     render(<MemoryRouter><EquipmentPage data={data} /></MemoryRouter>);
     const row = screen.getByRole("cell", { name: "IAD06-EQ-1" }).closest("tr")!;
     expect(within(row).getByText("Energization ready")).toBeInTheDocument();

@@ -1,17 +1,16 @@
 import { CheckCircle2, Circle, FileCheck2, PlugZap } from "lucide-react";
-import { connectedCableCounts, equipmentEnergizationReadiness, getConnectedCableScope, type ConnectedCableIndex } from "../../utils/connectedCables";
+import { equipmentEnergizationReadiness, getConnectedCableScope, type ConnectedCableIndex } from "../../utils/connectedCables";
 import type { FlattenedEquipmentRow } from "../../utils/equipmentUtils";
 import { EnergizationReadyBadge } from "./EnergizationReadyBadge";
 
 export function EnergizationReadinessPanel({ equipment, cableIndex }: { equipment: FlattenedEquipmentRow; cableIndex: ConnectedCableIndex | null }) {
   const readiness = equipmentEnergizationReadiness(equipment, cableIndex);
-  const scope = getConnectedCableScope(equipment, cableIndex);
-  const counts = cableIndex ? connectedCableCounts(scope.cables, cableIndex) : null;
-  const hasScope = !!counts && (counts.total > 0 || scope.excludedCount > 0);
+  const { counts, excludedCount } = getConnectedCableScope(equipment, cableIndex);
+  const hasScope = counts.total > 0 || excludedCount > 0;
   const gates = [
     { label: "Equipment NETA", complete: equipment.neta_complete === true, detail: equipment.neta_complete === true ? "Complete" : "Not confirmed" },
-    { label: "Cables tested", complete: hasScope && counts?.tested === counts?.total, detail: counts?.total ? `${counts.tested} of ${counts.total} tested` : hasScope ? "None required" : "Scope not confirmed" },
-    { label: "Cable reports", complete: hasScope && counts?.withReport === counts?.total, detail: counts?.total ? `${counts.withReport} of ${counts.total} available` : hasScope ? "None required" : "Scope not confirmed" },
+    { label: "Cables tested", complete: hasScope && counts.tested === counts.total, detail: counts.total ? `${counts.tested} of ${counts.total} tested` : hasScope ? "None required" : "Scope not confirmed" },
+    { label: "Cable reports", complete: hasScope && counts.withReport === counts.total, detail: counts.total ? `${counts.withReport} of ${counts.total} available` : hasScope ? "None required" : "Scope not confirmed" },
   ];
   return <section aria-label="Energization readiness" className="equipment-readiness">
     <div className="flex flex-wrap items-center justify-between gap-3">

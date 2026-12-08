@@ -33,7 +33,7 @@ import { EquipmentAttentionBadges } from "./EquipmentAttentionBadges";
 import { CxalloyUploadBadge } from "./CxalloyUploadBadge";
 import { EquipmentNetaBadge } from "./EquipmentNetaBadge";
 import { EquipmentCableAtpEvidence } from "./EquipmentCableAtpEvidence";
-import { connectedCableCounts, equipmentEnergizationReadiness, getConnectedCables, type ConnectedCableIndex } from "../../utils/connectedCables";
+import { equipmentEnergizationReadiness, getConnectedCableScope, type ConnectedCableIndex } from "../../utils/connectedCables";
 import { ConnectedCablesPanel } from "./ConnectedCablesPanel";
 import { EnergizationReadyBadge } from "./EnergizationReadyBadge";
 
@@ -86,7 +86,7 @@ function revealTableFocus({ currentTarget: viewport, target }: FocusEvent<HTMLDi
 function ConnectedCablesCell({ equipment, cableIndex }: { equipment: FlattenedEquipmentRow; cableIndex: ConnectedCableIndex | null }) {
   const [expanded, setExpanded] = useState(false);
   if (!cableIndex) return <span className="text-xs text-muted-foreground">Unavailable</span>;
-  const counts = connectedCableCounts(getConnectedCables(equipment, cableIndex), cableIndex);
+  const { counts } = getConnectedCableScope(equipment, cableIndex);
   return <div className={expanded ? "w-[420px] space-y-3" : "space-y-1"} onClick={(event) => event.stopPropagation()}>
     <Button type="button" variant="outline" className="h-8 px-2 text-xs" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       {counts.total} cables
@@ -283,7 +283,7 @@ export function EquipmentTable({ rows, selectedRowId, onSelectEquipment, reviewS
       {
         id: "connectedCables",
         header: "Connected cables",
-        accessorFn: (row) => cableIndex ? getConnectedCables(row, cableIndex).length : -1,
+        accessorFn: (row) => cableIndex ? getConnectedCableScope(row, cableIndex).counts.total : -1,
         cell: ({ row }) => <ConnectedCablesCell key={row.original.row_id} equipment={row.original} cableIndex={cableIndex} />,
       },
       {

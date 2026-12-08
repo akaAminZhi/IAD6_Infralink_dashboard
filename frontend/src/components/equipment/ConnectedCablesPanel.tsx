@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Cable, CircleAlert, FileCheck2, X } from "lucide-react";
 import { LAYOUT_CABLE_TEST_STATES, layoutCableTestState } from "../../utils/cableTestUtils";
-import { cableHasReport, connectedCableCounts, connectedEquipmentKey, getConnectedCableScope, type ConnectedCableIndex } from "../../utils/connectedCables";
+import { cableHasReport, connectedEquipmentKey, getConnectedCableScope, type ConnectedCableIndex } from "../../utils/connectedCables";
 import type { FlattenedEquipmentRow } from "../../utils/equipmentUtils";
 import { getLayoutCableReportNames } from "../../utils/layoutReportUtils";
 import { useNetaReportManifest } from "../../contexts/NetaReportManifestContext";
@@ -17,8 +17,7 @@ export function ConnectedCablesPanel({ equipment, cableIndex }: { equipment: Fla
   const panelRef = useRef<HTMLElement>(null);
   const manifest = useNetaReportManifest();
   if (!cableIndex) return <p className="text-sm text-amber-800">Connected cable data unavailable. Refresh Layout data and reload.</p>;
-  const { cables, excludedCount } = getConnectedCableScope(equipment, cableIndex);
-  const counts = connectedCableCounts(cables, cableIndex);
+  const { cables, counts, excludedCount } = getConnectedCableScope(equipment, cableIndex);
   const selected = cables.find((cable) => cable.cable_id === selectedId);
   const selectedReports = selected ? getLayoutCableReportNames(selected, manifest) : [];
   return <section ref={panelRef} aria-label="Connected cables" className="space-y-3" onClick={(event) => event.stopPropagation()}>

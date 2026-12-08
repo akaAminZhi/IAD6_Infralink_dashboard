@@ -55,7 +55,7 @@ The automation runner owns recovery when publication fails after a write.
 | EPS/NETA tracking | [`tracking_rules.py`](scripts/etl/tracking_rules.py) and [`equipmentTrackingUtils.ts`](frontend/src/utils/equipmentTrackingUtils.ts) for browser-side and legacy inputs |
 | Open case status | [Python case rule](scripts/etl/case_status.py) and [frontend issue rule](frontend/src/utils/issueUtils.ts). [Shared test cases](scripts/tests/fixtures/case_status.json) check both runtimes. |
 | NETA completion and report evidence | [`build_pdm_dataset.py`](scripts/etl/build_pdm_dataset.py) publishes both facts. [`pdmUtils.ts`](frontend/src/utils/pdmUtils.ts) and [`equipmentReadinessUtils.ts`](frontend/src/utils/equipmentReadinessUtils.ts) derive their respective views. |
-| Cable test evidence and equipment energization readiness | [`cableTestUtils.ts`](frontend/src/utils/cableTestUtils.ts) and [`connectedCables.ts`](frontend/src/utils/connectedCables.ts). Equipment cable scope is specific to readiness. |
+| Cable test evidence and equipment energization readiness | [`cableTestUtils.ts`](frontend/src/utils/cableTestUtils.ts) owns cable test evidence. [`connectedCables.ts`](frontend/src/utils/connectedCables.ts) owns the Equipment cable scope, shared counts and readiness. |
 | Layout 2.5D cable energization display | [`layoutPlanUtils.ts`](frontend/src/utils/layoutPlanUtils.ts) uses the effective statuses of both resolved endpoints or an active manual cable record. [`layout_energization.py`](scripts/automation/layout_energization.py) owns cable eligibility for local writes and ETL publication. |
 | KPR lifecycle | [`equipment_lifecycle.json`](config/equipment_lifecycle.json) and [`build_kpr_summary.py`](scripts/etl/build_kpr_summary.py) |
 | CxAlloy status and pending equipment | [`build_cxalloy_report_status.py`](scripts/etl/build_cxalloy_report_status.py) publishes file evidence. [`equipmentUtils.ts`](frontend/src/utils/equipmentUtils.ts) applies the shared Overview/Equipment filter. |
@@ -128,15 +128,12 @@ explicit dependency map in `frontend/src/utils/dashboardResources.ts`:
   including unplaced/unresolved connections, with exact endpoint matching and
   optional `IAD06-` prefix normalization. Its energization readiness requires
   explicit equipment NETA completion and every connected cable tested with an
-  ATP/NETA report; absent cable scope stays unknown. Equipment excludes cables
-  with either endpoint in the uploader's default excluded families from its
-  list, test/report counts and readiness. UPP6 panels, TX-UPP6 transformers and
-  CUPP6/TX-CUPP6 in the first R zone are in scope. Equipment also excludes all
-  AHU6 endpoints and non-R-zone UPS6 endpoints. UPS6's first-zone R exception
-  follows the same zone syntax. These
-  page-specific additions do not alter uploader defaults or global tracking.
-  If every known connection is excluded, cable requirements are
-  satisfied; this differs from missing scope. Raw Layout data is unchanged.
+  ATP/NETA report. The Equipment cable index applies the scope once, and the
+  table, detail drawer and readiness filter share its results. Connections to
+  UPP6, TX-UPP6, CUPP6 and TX-CUPP6 count in every zone. A cable is excluded if
+  either endpoint is AHU6 or is UPS6 with a first zone other than `R` or digits
+  followed by `R`. If every known connection is excluded, cable requirements
+  are satisfied. Missing cable scope leaves readiness unconfirmed.
   Shared Layout test rules
   and report evidence are reused without changing existing NETA quality metrics.
   EPS test items are no longer displayed or requested by Equipment.
