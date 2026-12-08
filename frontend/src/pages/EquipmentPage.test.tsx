@@ -94,7 +94,7 @@ describe("EquipmentPage", () => {
       { file_name: "ATP.pdf", relative_path: "cable/ATP.pdf", url: "/feeder-cable-atp/cable/ATP.pdf" },
     ] });
     const data = makeDashboardData({ cxalloyReportStatus: {
-      upload_scope: { equipment_reports_excluded: ["tx-cupp6-01a"], cable_reports_excluded: [] },
+      upload_scope: { equipment_reports_excluded: ["tx-cupp6-01a"], cable_reports_excluded: ["ups6-01a", "ahu6-01r"] },
     }, equipment: [
       { equipment_id: "IAD06-EQ-1", neta_complete: true, neta_test_report: "Equipment.pdf" },
       { equipment_id: "IAD06-EQ-2", neta_complete: false },
@@ -178,6 +178,7 @@ describe("EquipmentPage", () => {
   it("shows no cable requirements when every connection is excluded", async () => {
     const user = userEvent.setup();
     const data = makeDashboardData({ equipment: [{ equipment_id: "IAD06-EQ-1", neta_complete: true }],
+      cxalloyReportStatus: { upload_scope: { equipment_reports_excluded: [], cable_reports_excluded: ["ahu6-01a-1"] } },
       layoutPlanManifest: makeLayoutManifest([makeLayoutCable({ target_equipment_key: "AHU6-01A-1" })]) });
     render(<MemoryRouter><EquipmentPage data={data} /></MemoryRouter>);
     const row = screen.getByRole("cell", { name: "IAD06-EQ-1" }).closest("tr")!;

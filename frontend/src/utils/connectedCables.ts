@@ -22,15 +22,7 @@ export interface ConnectedCableIndex {
   reportCableIds: ReadonlySet<string>;
 }
 
-function isExcludedCableEndpoint(key: string): boolean {
-  const match = /^(AHU6|UPS6)(?:-(.*))?$/.exec(key);
-  if (!match) return false;
-  if (match[1] === "AHU6") return true;
-  const zone = (match[2] ?? "").replace(/^-+/, "").split("-", 1)[0];
-  return !/^\d*R$/.test(zone);
-}
-
-/** Apply Equipment cable scope once to Layout connections, including unresolved and unplaced endpoints. */
+/** Apply the published Tracker cable scope once to Layout connections, including unresolved and unplaced endpoints. */
 export function buildConnectedCableIndex(
   layout: LayoutPlanManifest | null | undefined, reports: NetaReportManifest | null,
   uploadScope?: CxalloyUploadScope,
@@ -40,7 +32,7 @@ export function buildConnectedCableIndex(
   const connections = new Map<string, { cables: LayoutCableRecord[]; excludedCount: number }>();
   for (const cable of layout.cables) {
     const endpoints = [cable.source_equipment_key, cable.target_equipment_key].map(connectedEquipmentKey);
-    const excluded = endpoints.some((key) => isExcludedCableEndpoint(key) || isUploadExcluded(key, "cable"));
+    const excluded = endpoints.some((key) => isUploadExcluded(key, "cable"));
     for (const key of new Set(endpoints.filter(Boolean))) {
       const scope = connections.get(key) ?? { cables: [], excludedCount: 0 };
       if (excluded) scope.excludedCount += 1;

@@ -6,38 +6,23 @@ import { flattenEquipmentFromPdms } from "./equipmentUtils";
 const equipment = flattenEquipmentFromPdms([], [{ equipment_id: "IAD06-EQ-1", neta_complete: true }], [])[0];
 
 describe("connected cable energization readiness", () => {
-  it.each([
-    ["UPS6-01A", true], ["IAD06-UPS6-02F-1", true], ["UPS6", true],
-    ["UPS6-01A-R", true], ["UPS6-R", false], ["UPS6-01R", false],
-    [" iad6-ups6-02r-1 ", false], ["AHU6-01A-1", true], ["AHU6-01R-1", true],
-    ["IAD06-AHU6-R", true], ["AHU6", true], ["AHU60-01A", false],
-    ["UPS60-01A", false], ["OTHER-AHU6-01A", false], [null, false],
-  ])("applies Equipment-only UPS6/AHU6 cable rules to either endpoint (%s)", (endpoint, excluded) => {
-    const cables = [
-      makeLayoutCable({ source_equipment_key: endpoint, target_equipment_key: "EQ-1" }),
-      makeLayoutCable({ cable_id: "reverse", source_equipment_key: "EQ-1", target_equipment_key: endpoint }),
-    ];
-    const index = buildConnectedCableIndex(makeLayoutManifest(cables), null);
-    expect(getConnectedCableScope(equipment, index)).toMatchObject({
-      cables: excluded ? [] : cables,
-      excludedCount: excluded ? 2 : 0,
-    });
-  });
+  it.each(["UPS6-01A", " iad6-ups6-02f-1 ", "AHU6-01R-1", "IAD06-AHU6-01A"])(
+    "counts %s connections unless the published Tracker cable scope excludes them", (endpoint) => {
+      const cables = [
+        makeLayoutCable({ source_equipment_key: endpoint, target_equipment_key: "EQ-1", eps_daily_test_status: "failed" }),
+        makeLayoutCable({ cable_id: "reverse", source_equipment_key: "EQ-1", target_equipment_key: endpoint }),
+      ];
+      const layout = makeLayoutManifest(cables);
+      const counted = buildConnectedCableIndex(layout, null);
+      expect(getConnectedCableScope(equipment, counted)).toMatchObject({ cables, excludedCount: 0, counts: { total: 2, failed: 1 } });
+      expect(equipmentEnergizationReadiness(equipment, counted).status).toBe("not_ready");
 
-  it("removes non-R UPS6 and every AHU6 cable from all counts and readiness, retaining UPS6 R", () => {
-    const cable = (id: string) => makeLayoutCable({ cable_id: id, target_equipment_key: id, eps_daily_test_status: "failed" });
-    const excluded = [cable("UPS6-01A"), cable("AHU6-01A-1"), cable("AHU6-01R-1")];
-    const retained = cable("UPS6-01R");
-    const index = buildConnectedCableIndex(makeLayoutManifest([...excluded, retained]), null);
-    expect(getConnectedCableScope(equipment, index)).toEqual({
-      cables: [retained], excludedCount: 3,
-      counts: { total: 1, tested: 0, failed: 1, unconfirmed: 0, withReport: 0, ready: 0 },
+      const key = endpoint.trim().toLowerCase().replace(/^iad0?6-/, "");
+      const excluded = buildConnectedCableIndex(layout, null, { equipment_reports_excluded: [key], cable_reports_excluded: [key] });
+      expect(getConnectedCableScope(equipment, excluded)).toMatchObject({ cables: [], excludedCount: 2, counts: { total: 0 } });
+      expect(equipmentEnergizationReadiness(equipment, excluded).status).toBe("ready");
     });
-    expect(equipmentEnergizationReadiness(equipment, index).status).toBe("not_ready");
-    const allExcluded = buildConnectedCableIndex(makeLayoutManifest(excluded), null);
-    expect(getConnectedCableScope(equipment, allExcluded)).toMatchObject({ cables: [], excludedCount: 3, counts: { total: 0 } });
-    expect(equipmentEnergizationReadiness(equipment, allExcluded).status).toBe("ready");
-  });
+
   it.each([" iad6-cupp6-04f-3 ", "TX-CUPP6-01A-1", "CUPP6", "TX-CUPP6-01R-1"])("includes %s at either endpoint in counts and readiness", (endpoint) => {
     const withoutReport = makeLayoutCable({ source_equipment_key: endpoint, target_equipment_key: "EQ-1", eps_daily_test_status: "failed" });
     const withReport = makeLayoutCable({ cable_id: "reverse", target_equipment_key: endpoint, feeder_cable_atp_names: ["ATP.pdf"] });
@@ -50,22 +35,21 @@ describe("connected cable energization readiness", () => {
     expect(equipmentEnergizationReadiness(equipment, index).status).toBe("not_ready");
   });
 
-  it("applies the published cable scope to either endpoint while Equipment-only exclusions still count", () => {
+  it("applies only the published cable scope to either endpoint, not the equipment-report scope", () => {
     const cables = [
       makeLayoutCable({ source_equipment_key: " iad6-cupp6-04f-3 ", target_equipment_key: "EQ-1" }),
       makeLayoutCable({ cable_id: "reverse", target_equipment_key: "TX-CUPP6-01A-1" }),
-      makeLayoutCable({ cable_id: "ahu", target_equipment_key: "AHU6-01R" }),
     ];
     const layout = makeLayoutManifest(cables);
     const uploadScope = { equipment_reports_excluded: ["cupp6-04f-3", "tx-cupp6-01a-1"], cable_reports_excluded: [] };
     const included = buildConnectedCableIndex(layout, null, uploadScope);
-    expect(getConnectedCableScope(equipment, included)).toMatchObject({ cables: cables.slice(0, 2), excludedCount: 1 });
+    expect(getConnectedCableScope(equipment, included)).toMatchObject({ cables, excludedCount: 0 });
     expect(equipmentEnergizationReadiness(equipment, included).status).toBe("not_ready");
 
     const excluded = buildConnectedCableIndex(layout, null, {
       ...uploadScope, cable_reports_excluded: uploadScope.equipment_reports_excluded,
     });
-    expect(getConnectedCableScope(equipment, excluded)).toMatchObject({ cables: [], excludedCount: 3, counts: { total: 0 } });
+    expect(getConnectedCableScope(equipment, excluded)).toMatchObject({ cables: [], excludedCount: 2, counts: { total: 0 } });
     expect(equipmentEnergizationReadiness(equipment, excluded).status).toBe("ready");
   });
 
@@ -87,7 +71,8 @@ describe("connected cable energization readiness", () => {
   });
 
   it("satisfies cable requirements when all known connections are explicitly excluded, while still requiring equipment NETA", () => {
-    const index = buildConnectedCableIndex(makeLayoutManifest([makeLayoutCable({ target_equipment_key: "AHU6-01A-3" })]), null);
+    const index = buildConnectedCableIndex(makeLayoutManifest([makeLayoutCable({ target_equipment_key: "AHU6-01A-3" })]), null,
+      { equipment_reports_excluded: [], cable_reports_excluded: ["ahu6-01a-3"] });
     expect(equipmentEnergizationReadiness(equipment, index).status).toBe("ready");
     expect(equipmentEnergizationReadiness({ ...equipment, neta_complete: false }, index).status).toBe("not_ready");
   });

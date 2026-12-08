@@ -130,10 +130,10 @@ explicit dependency map in `frontend/src/utils/dashboardResources.ts`:
   optional `IAD06-` prefix normalization. Its energization readiness requires
   explicit equipment NETA completion and every connected cable tested with an
   ATP/NETA report. The Equipment cable index applies the scope once, and the
-  table, detail drawer and readiness filter share its results. It uses the
-  published cable-report exclusions plus the Equipment-specific AHU6 and
-  non-R-zone UPS6 exclusions. An exclusion at either endpoint applies to the
-  connection. If every known connection is excluded, cable requirements
+  table, detail drawer and readiness filter share its results. It uses only the
+  published cable-report exclusions from Tracker's
+  `config/upload_cxalloy_reports.yaml`; the dashboard has no local endpoint
+  exclusions. An exclusion at either endpoint applies to the connection. If every known connection is excluded, cable requirements
   are satisfied. Missing cable scope leaves readiness unconfirmed.
   Shared Layout test rules
   and report evidence are reused without changing existing NETA quality metrics.

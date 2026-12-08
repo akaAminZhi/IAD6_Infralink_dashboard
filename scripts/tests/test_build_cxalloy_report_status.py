@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -66,6 +67,20 @@ def test_upload_scope_follows_tracker_config_for_reports_and_layout_endpoints(tm
     config.write_text(json.dumps(settings), encoding="utf-8")
     payload = build_cxalloy_report_status(rename, tmp_path / "upload.csv", tmp_path, layout_manifest=layout)
     assert payload["upload_scope"]["cable_reports_excluded"] == payload["upload_scope"]["equipment_reports_excluded"]
+
+
+def test_upload_scope_loads_live_tracker_config_with_lazy_tracker_imports(monkeypatch):
+    tracker_root = get_tracker_root()
+    if not (tracker_root / "config" / "upload_cxalloy_reports.yaml").is_file():
+        pytest.skip("Tracker upload configuration is unavailable")
+    # The Tracker validates some keys by importing sibling modules during config load.
+    monkeypatch.delitem(sys.modules, "neta_cxalloy_cable_answer", raising=False)
+    path_before = list(sys.path)
+
+    scope = cxalloy_upload_scope.build_upload_scope(tracker_root, ["IAD06-EQ-1"])
+
+    assert scope == {"equipment_reports_excluded": [], "cable_reports_excluded": []}
+    assert sys.path == path_before
 
 
 @pytest.mark.parametrize("stage,batch", [("temporary", "batch-1"), ("temporary", ""), ("formal", "batch-2")])

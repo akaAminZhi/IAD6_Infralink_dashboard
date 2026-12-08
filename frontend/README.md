@@ -48,10 +48,11 @@ daily evidence, external links and ATP/NETA PDF previews. Unplaced and
 one-ended connections stay included. Equipment no longer loads EPS test items
 for this page; the EPS Test Execution page retains them.
 The Equipment table, detail drawer and energization readiness filter share the
-same cable scope and test/report totals. Tracker's upload configuration supplies
-the cable-report scope, which currently includes `CUPP6` and `TX-CUPP6` in every
-zone. A cable is excluded if either endpoint is outside that scope, is `AHU6`,
-or is `UPS6` outside the first R zone (`UPS6-R` and `UPS6-01R` count).
+same cable scope and test/report totals. Tracker's upload configuration
+(`config/upload_cxalloy_reports.yaml`) is the only source of the cable-report
+scope, which currently includes `CUPP6` and `TX-CUPP6` in every zone. A cable is
+excluded only if either endpoint is outside that scope; change the Tracker
+configuration and refresh to change it.
 Unknown endpoints are retained.
 Excluded counts remain visible. Cable and remote-equipment names
 are selectable text with a pointer cursor. Clicking the remote name or cable ID

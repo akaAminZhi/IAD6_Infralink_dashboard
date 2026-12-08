@@ -4,14 +4,25 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
-from typing import Iterable, TypedDict
+from typing import Iterable, Iterator, TypedDict
 
 
 class CxalloyUploadScope(TypedDict):
     equipment_reports_excluded: list[str]
     cable_reports_excluded: list[str]
+
+
+@contextmanager
+def tracker_import_path(tracker_root: Path) -> Iterator[None]:
+    """Expose Tracker siblings to imports made while loading the module or its configuration."""
+    sys.path.insert(0, str(tracker_root))
+    try:
+        yield
+    finally:
+        sys.path.remove(str(tracker_root))
 
 
 def tracker_uploader(tracker_root: Path) -> ModuleType:
@@ -21,12 +32,11 @@ def tracker_uploader(tracker_root: Path) -> ModuleType:
     if not path.is_file() or spec is None or spec.loader is None:
         raise ValueError(f"Cannot load Tracker upload scope from {path}")
     module = importlib.util.module_from_spec(spec)
-    sys.path.insert(0, str(tracker_root))
     sys.modules[name] = module
     try:
-        spec.loader.exec_module(module)
+        with tracker_import_path(tracker_root):
+            spec.loader.exec_module(module)
     finally:
-        sys.path.pop(0)
         sys.modules.pop(name, None)
     return module
 
@@ -36,7 +46,8 @@ def build_upload_scope(tracker_root: Path, equipment_ids: Iterable[str]) -> Cxal
     if not config.is_file():
         return None
     uploader = tracker_uploader(tracker_root)
-    settings = uploader.load_upload_config(config)
+    with tracker_import_path(tracker_root):
+        settings = uploader.load_upload_config(config)
     required = {"exclude", "allow_cable_only", "cable_only_for_excluded_families"}
     if missing := required - settings.keys():
         raise ValueError(f"{config}: missing upload scope settings: {', '.join(sorted(missing))}")
