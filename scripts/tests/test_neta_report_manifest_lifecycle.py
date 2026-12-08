@@ -163,6 +163,31 @@ def test_conflicting_public_directory_requires_correct_target(tmp_path):
         builder.create_public_directory_link(public, source)
 
 
+@pytest.mark.parametrize("formal_error,source_matches,visible", [
+    ("Report identifies another device: IAD06-EQ-2-FB2 PRI. Refresh completed NETA reports.", True, True),
+    # A changed download makes the organized copy (and its review) stale.
+    ("Report identifies another device: IAD06-EQ-2-FB2 PRI. Refresh completed NETA reports.", False, False),
+    ("Unverified formal attachments: Report-02.pdf", True, False),
+])
+def test_held_formal_set_keeps_only_current_gc_copies(tracker, formal_error, source_matches, visible):
+    original = tracker / "downloads/neta_reports/EQ-1/Report-02.pdf"
+    gc = tracker / "NETA_eport_To_GC/EQ-1/IAD06-EQ-2-FB2 PRI.pdf"
+    pdf(original)
+    pdf(gc)
+    if not source_matches:
+        original.write_bytes(b"%PDF-1.4\nchanged\n%%EOF")
+    # Tracker writes repository-relative Windows paths.
+    rename(tracker, [{"source_path": r"downloads\neta_reports\EQ-1\Report-02.pdf",
+                      "output_path": r"NETA_eport_To_GC\EQ-1\IAD06-EQ-2-FB2 PRI.pdf", "device_name": "EQ-1"}])
+    state(tracker, unique_id="EQ-1", report_stage="formal", download_ready=True, formal_ready=False,
+          formal_error=formal_error)
+    records = builder.build_neta_report_manifest()["records"]
+    gc_records = [r for r in records if r["source_key"] == "gc"]
+    assert [(r["report_name"], r["source_report_name"], r["report_stage"]) for r in gc_records] == (
+        [("IAD06-EQ-2-FB2 PRI.pdf", "Report-02.pdf", "formal")] if visible else [])
+    assert all("source_file" not in r for r in records)
+
+
 def test_wrong_device_reports_merge_held_lifecycle_and_refresh_inventory(tracker):
     blocked = {"name": "Report-02.pdf", "identifier": "IAD06-MDB6-01A-FB2 PRI", "required_slot": "MDB6-01B-FB2 PRI"}
     error = "Report identifies another device: IAD06-MDB6-01A-FB2 PRI. Refresh completed NETA reports."

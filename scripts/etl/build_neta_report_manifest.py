@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import os
 import re
@@ -105,8 +106,12 @@ def read_gc_source_report_lookup(gc_directory: Path) -> dict[str, dict[str, str]
             source_relative = strip_known_prefix(row.get("source_path"), "downloads")
             if output_relative is None or source_relative is None:
                 continue
+            source_path = Path(normalize_relative_path(row.get("source_path")) or "")
             lookup[output_relative.casefold()] = {
                 "source_report_name": Path(source_relative).name,
+                # Internal only: lets a held formal set prove its organized copy is current.
+                "source_file": str(source_path if source_path.is_absolute()
+                                   else gc_directory.parent / source_path),
                 "equipment_id": (row.get("device_name") or Path(source_relative).parent.name).strip(),
                 "source_sha256": (row.get("source_sha256") or "").strip() or None,
                 "parsed_source": (row.get("parsed_source") or "").strip() or None,
@@ -216,7 +221,7 @@ def build_records_for_source(
         ready_field = "download_ready" if source["source_key"] == "downloaded" else "formal_ready"
         if not temporary and entry is not None and (
             entry.get("report_stage") != "formal" or entry.get(ready_field) is not True
-        ):
+        ) and not (source["source_key"] == "gc" and held_copy_is_current(file_path, gc_metadata, entry)):
             continue
         try:
             file_stat = file_path.stat()
@@ -265,6 +270,41 @@ def build_records_for_source(
 
 # Tracker's neta_report_lifecycle.OWNERSHIP_ERROR prefix of a held formal set's formal_error.
 OWNERSHIP_ERROR = "Report identifies another device"
+
+
+def ownership_held(entry: dict[str, Any]) -> bool:
+    """A downloaded formal set waiting only for a corrected report (Tracker ``ownership_blocked``)."""
+    return (entry.get("report_stage") == "formal" and entry.get("formal_ready") is not True
+            and str(entry.get("formal_error") or "").startswith(OWNERSHIP_ERROR))
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def held_copy_is_current(file_path: Path, gc_metadata: dict[str, Any], entry: dict[str, Any]) -> bool:
+    """Keep an organized copy of a held set visible while it is byte-identical to its download.
+
+    The set stays held for upload; only its GC names and review results remain on the dashboard.
+    """
+    if not ownership_held(entry) or entry.get("download_ready") is not True:
+        return False
+    source = Path(gc_metadata.get("source_file") or "")
+    if not gc_metadata.get("source_file") or not source.is_file():
+        return False
+    try:
+        copy_digest = sha256_file(file_path)
+        if gc_metadata.get("source_sha256") not in {None, copy_digest}:
+            return False
+        return copy_digest == sha256_file(source)
+    except OSError:
+        return False
+
+
 REPORT_FIELDS = ("name", "identifier", "required_slot")
 
 
@@ -288,8 +328,7 @@ def read_wrong_device_reports(source_directory: Path, lifecycle: dict[str, Any])
                                    {field: str(item.get(field) or "") for field in REPORT_FIELDS})
 
     for entry in lifecycle.values():
-        if (entry.get("report_stage") == "formal" and entry.get("formal_ready") is not True
-                and str(entry.get("formal_error") or "").startswith(OWNERSHIP_ERROR)):
+        if ownership_held(entry):
             add(entry.get("unique_id"), entry.get("ownership_review"))
     inventory_path = source_directory / "_staging" / "completed_review" / "inventory.json"
     if inventory_path.is_file():

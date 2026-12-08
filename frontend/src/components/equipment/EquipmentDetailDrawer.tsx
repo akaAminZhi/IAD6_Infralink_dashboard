@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, ChevronRight, CircleHelp, Repeat2, X, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, CircleHelp, FileX2, Repeat2, X, XCircle } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 
@@ -6,7 +6,6 @@ import { useDashboardResources } from "../../contexts/DashboardResourcesContext"
 import { useNetaReportManifest } from "../../contexts/NetaReportManifestContext";
 import { NetaDuplicatePanel } from "../common/NetaDuplicatePanel";
 import { NetaVersionReview } from "../common/NetaVersionReview";
-import { NetaWrongDevicePanel } from "../common/NetaWrongDevicePanel";
 import { NetaDuplicateBadge } from "../common/NetaDuplicateBadge";
 import type {
   NetaReportReview,
@@ -32,6 +31,7 @@ import {
 } from "../../utils/netaReports";
 import { findNextNetaReviewWithPdf, getNetaReviewsForReport, isPendingNetaReview, type NetaReviewTarget } from "../../utils/netaReportReviews";
 import { getReportDuplicates } from "../../utils/netaDuplicates";
+import { getWrongDeviceReports } from "../../utils/netaWrongDevice";
 import type { ConnectedCableIndex } from "../../utils/connectedCables";
 import { ConnectedCablesPanel } from "./ConnectedCablesPanel";
 import { EnergizationReadinessPanel } from "./EnergizationReadinessPanel";
@@ -270,6 +270,9 @@ function NetaReportNames({
   const [previewPanel, setPreviewPanel] = useState<HTMLDivElement | null>(null);
   const initialReportRef = useRef<HTMLLIElement>(null);
   const reportNames = getNetaReportNames(value);
+  // A report naming another device holds the whole formal set until a corrected report is posted.
+  const mismatches = new Map(getWrongDeviceReports(manifest, equipmentId)
+    .map((report) => [report.name.trim().toLowerCase(), report]));
   const canShowGcNames = hasGcNetaReportLinks(reportNames, manifest, equipmentId);
   const reportEntries = reportNames.map((reportName) => ({
     reportName,
@@ -339,7 +342,10 @@ function NetaReportNames({
               : matchedReviews.some((review) => review.status === "PASSED")
                 ? "PASSED"
                 : null;
-          const tone = reviews
+          const mismatch = mismatches.get(reportName.trim().toLowerCase());
+          const tone = mismatch
+            ? { container: "border-red-300 bg-red-50", label: "text-red-800", text: "File mismatch" }
+            : reviews
             ? reviewTone(primaryStatus)
             : {
                 container: "border-slate-200 bg-slate-50",
@@ -350,15 +356,18 @@ function NetaReportNames({
           const detailReviews = editable ? matchedReviews : matchedReviews.filter((review) =>
             review.status !== "PASSED" || review.evidence?.length || review.manual_review,
           );
-          const StatusIcon = primaryStatus === "PASSED" ? CheckCircle2 : primaryStatus === "FAILED" ? XCircle
+          const StatusIcon = mismatch ? FileX2 : primaryStatus === "PASSED" ? CheckCircle2 : primaryStatus === "FAILED" ? XCircle
             : primaryStatus === "REVIEW_REQUIRED" ? AlertTriangle : CircleHelp;
           const isRequestedReport = reviewRequest?.reportName === reportName;
           const expanded = expandedReports.has(reportName);
           const hasDetails = detailReviews.length > 0;
           const panelId = `${disclosureId}-${reportIndex}`;
           const gcRecord = getGcReportRecord(reportName, manifest, equipmentId);
+          const positionReport = gcRecord ? positionEntry?.reports.find((report) =>
+            report.file.toLowerCase() === String(gcRecord.relative_path ?? "").toLowerCase()) : undefined;
           return (
-            <li className="min-w-0" data-review-status={primaryStatus ?? "NOT_CHECKED"} key={reportName}
+            <li className={cn("min-w-0", mismatch && "bg-red-50/60")}
+              data-review-status={mismatch ? "FILE_MISMATCH" : primaryStatus ?? "NOT_CHECKED"} key={reportName}
               ref={isRequestedReport ? initialReportRef : undefined}>
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-2.5">
                 <div className="col-span-2 min-w-0">
@@ -366,11 +375,20 @@ function NetaReportNames({
                     initialReviewTarget={isRequestedReport && showRequestedCopy ? reviewRequest : undefined}
                     onPreview={setPreview}
                     reports={[reportName]} showLinkedFileNames listAppearance showDuplicateBadge={false} className="grid-cols-1 lg:grid-cols-1" />
+                  {mismatch ? (
+                    <p className="mt-1 break-words text-xs text-red-800">
+                      Report names <span className="font-medium">{mismatch.identifier}</span>
+                      {positionReport?.suggested_gc_name
+                        ? <>. Suggested name: <span className="font-mono font-medium">{positionReport.suggested_gc_name}</span></>
+                        : mismatch.required_slot ? <>. Needs a report for <span className="font-medium">{mismatch.required_slot}</span></> : null}
+                      . Formal reports are held until a corrected report is posted in Infralink Updates.
+                    </p>
+                  ) : null}
                   {gcRecord ? (
                     <NetaGcNameEditor
-                      suggestedName={positionEntry?.reports.find((report) =>
-                        report.file.toLowerCase() === String(gcRecord.relative_path ?? "").toLowerCase())?.suggested_gc_name ?? null}
-                      canRename={canRenameGc}
+                      suggestedName={mismatch ? null : positionReport?.suggested_gc_name ?? null}
+                      // Renaming cannot release a held set; only a corrected report can.
+                      canRename={canRenameGc && !mismatches.size}
                       onRenamed={async () => {
                         await manifestResource.refresh();
                         onReportsChanged?.();
@@ -589,7 +607,6 @@ export function EquipmentDetailDrawer({
                   />
                   <NetaTestPositionsPanel entry={positionEntry} />
                   <EquipmentCableAtpEvidence equipment={equipment} />
-                  <NetaWrongDevicePanel equipmentId={equipment.equipment_id} />
                   <NetaDuplicatePanel key={equipment.equipment_id} equipmentId={equipment.equipment_id} />
                   <NetaVersionReview key={`versions-${equipment.equipment_id}`} equipmentId={equipment.equipment_id} />
                   {equipment.cxalloy_upload_status || equipment.cxalloy_reports != null ? (

@@ -86,9 +86,11 @@ PDF links reflect the published batch.
 Tracker holds a device's formal report set when a report's own identifier
 (ASSET, OCR or CT test-set FILENAME) names another device, without failing the
 Daily Data Refresh. The Equipment page card **Report Names Other Device**
-(`?quickFilter=wrongDeviceReport`) filters these devices, and the Equipment
-drawer lists each file, the identifier it names and the test position this
-device still needs. Ask for a corrected report in Infralink Updates; the next
+(`?quickFilter=wrongDeviceReport`) filters these devices. In the Equipment
+drawer's NETA Test Report list the file shows a red **File mismatch** status with
+the identifier it names and the suggested GC name (or the test position this
+device still needs); the other reports keep their review results. GC rename is
+not offered for a held set, because only a corrected report releases it. Ask for a corrected report in Infralink Updates; the next
 manual refresh adopts a passing correction, and the next ETL clears the entry.
 
 `build_neta_report_manifest.py` publishes `wrong_device_reports` from Tracker's

@@ -246,13 +246,14 @@ describe("EquipmentPage", () => {
     for (const entry of entries.slice(6)) expect(screen.queryByRole("cell", { name: entry.id })).not.toBeInTheDocument();
   });
 
-  it.each(["/equipment", "/equipment?quickFilter=wrongDeviceReport"])("filters equipment whose reports name another device and explains the hold (%s)", async (path) => {
+  it.each(["/equipment", "/equipment?quickFilter=wrongDeviceReport"])("filters equipment whose reports name another device and marks the report in the list (%s)", async (path) => {
     const user = userEvent.setup();
     const manifest = { records: [], wrong_device_reports: [{ device_name: "IAD06-MDB6-01B", reports: [
       { name: "IAD06-MDB6-01B - NETA Test Report-02.pdf", identifier: "IAD06-MDB6-01A-FB2 PRI", required_slot: "MDB6-01B-FB2 PRI" },
     ] }] };
     const data = makeDashboardData({ pdms: [], netaReportManifest: manifest,
-      equipment: ["IAD06-MDB6-01B", "IAD06-MDB6-01A"].map((id) => ({ equipment_id: id, neta_complete: true, neta_test_report: "Report.pdf" })) });
+      equipment: ["IAD06-MDB6-01B", "IAD06-MDB6-01A"].map((id) => ({ equipment_id: id, neta_complete: true,
+        neta_test_report: `${id} - NETA Test Report-01.pdf; ${id} - NETA Test Report-02.pdf` })) });
     render(<MemoryRouter initialEntries={[path]}><NetaReportManifestProvider manifest={manifest}><EquipmentPage data={data} /></NetaReportManifestProvider></MemoryRouter>);
     const card = screen.getByText("Report Names Other Device").closest("button")!;
     expect(card).toHaveTextContent("1");
@@ -263,9 +264,45 @@ describe("EquipmentPage", () => {
     expect(card).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("cell", { name: "IAD06-MDB6-01A" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "IAD06-MDB6-01B" }));
-    const panel = screen.getByRole("region", { name: "NETA reports naming another device" });
-    expect(panel).toHaveTextContent(
-      "IAD06-MDB6-01B - NETA Test Report-02.pdf: names IAD06-MDB6-01A-FB2 PRI; needs a report for MDB6-01B-FB2 PRI");
+    expect(screen.queryByRole("region", { name: "NETA reports naming another device" })).not.toBeInTheDocument();
+    const reports = within(screen.getByRole("region", { name: "NETA test reports" }));
+    const [first, second] = reports.getAllByRole("listitem").filter((item) => item.hasAttribute("data-review-status"));
+    expect(first).toHaveAttribute("data-review-status", "NOT_CHECKED");
+    expect(second).toHaveAttribute("data-review-status", "FILE_MISMATCH");
+    expect(second).toHaveTextContent("File mismatch");
+    expect(second).toHaveTextContent(
+      "Report names IAD06-MDB6-01A-FB2 PRI. Needs a report for MDB6-01B-FB2 PRI. Formal reports are held");
+  });
+
+  it("suggests the GC name for a report that names another device", async () => {
+    const user = userEvent.setup();
+    const device = "IAD06-MDB6-01B";
+    const report = `${device} - NETA Test Report-02.pdf`;
+    const gcPath = `${device}/IAD06-MDB6-01A-FB2 PRI.pdf`;
+    const manifest = { records: [
+      { source_key: "gc", equipment_id: device, report_name: "IAD06-MDB6-01A-FB2 PRI.pdf", source_report_name: report,
+        relative_path: gcPath, url: `/neta-reports-gc/${gcPath}`, report_stage: "formal" as const },
+    ], wrong_device_reports: [{ device_name: device, reports: [
+      { name: report, identifier: "IAD06-MDB6-01A-FB2 PRI", required_slot: "MDB6-01B-FB2 PRI" },
+    ] }] };
+    vi.spyOn(positionCheck, "loadNetaPositionCheck").mockResolvedValue({
+      available: true, baseline_revision: 1, generated_at: "2026-12-08", summary: {}, families: [], equipment: [{
+        equipment_id: device, family: "MDB6|A-F", equipment_type: null, neta_complete: true, baseline_basis: "confirmed",
+        report_stage: "formal", report_count: 1, nonconforming: false, complete_but_nonconforming: false, issue_counts: {},
+        positions: [], extra_reports: [], needs_review_reports: [], exception_note: null,
+        reports: [{ file: gcPath, source_report_name: report, flags: ["asset_equipment_conflict"],
+          suggested_gc_name: `${device}-FB2 PRI.pdf` }],
+      } as unknown as NetaPositionEquipment],
+    });
+    const data = makeDashboardData({ pdms: [], netaReportManifest: manifest,
+      equipment: [{ equipment_id: device, neta_complete: true, neta_test_report: report }] });
+    render(<MemoryRouter><NetaReportManifestProvider manifest={manifest}><EquipmentPage data={data} /></NetaReportManifestProvider></MemoryRouter>);
+    await waitFor(() => expect(positionCheck.loadNetaPositionCheck).toHaveBeenCalled());
+    await user.click(screen.getByRole("button", { name: device }));
+    const item = within(screen.getByRole("region", { name: "NETA test reports" })).getAllByRole("listitem")
+      .find((entry) => entry.getAttribute("data-review-status") === "FILE_MISMATCH")!;
+    await waitFor(() => expect(item).toHaveTextContent("Suggested name: IAD06-MDB6-01B-FB2 PRI.pdf"));
+    expect(item).not.toHaveTextContent("PDF header suggests");
   });
 
   it("shows the wrong-device card as unavailable for an older manifest", () => {

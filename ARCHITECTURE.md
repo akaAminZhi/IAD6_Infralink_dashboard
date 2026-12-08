@@ -173,7 +173,9 @@ absolute manifest paths and legacy flat outputs. For each owner/original-name/so
 ready formal files suppress temporary duplicates. The optional Tracker lifecycle
 JSON gates original formal records on `download_ready` and GC records on
 `formal_ready`, both in the formal stage; retained temporary files remain candidates
-during failed promotion. Missing lifecycle entries preserve legacy behavior;
+during failed promotion. A set held only because a report names another device
+keeps each GC copy that is byte-identical to its current download, so its GC
+names and review results stay visible while upload remains held. Missing lifecycle entries preserve legacy behavior;
 malformed state fails the build rather than publishing unverified formal files.
 Internal underscore directories are excluded except the root `_temporary`.
 The builder honors `IAD6_EPS_TRACKER_ROOT` and rejects conflicting public links.
