@@ -33,6 +33,10 @@ SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 VALID_RENAME_STATUSES = {"copied", "skipped_existing"}
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"}
 COMPLETED_UPLOAD_STATUSES = {"uploaded", "skipped_existing_on_site"}
+# Tracker attached the listed files of a set held for a report naming another
+# device. It proves those files, never the whole set.
+PARTIAL_UPLOAD_STATUS = "uploaded_partial"
+FILE_EVIDENCE_STATUSES = COMPLETED_UPLOAD_STATUSES | {PARTIAL_UPLOAD_STATUS}
 UPLOAD_INVALIDATION_STATUSES = {"equipment_not_found", "cleanup_deleted"}
 
 
@@ -178,6 +182,10 @@ def latest_attempts_by_target(rows: Iterable[dict[str, str]]) -> dict[str, dict[
     return latest
 
 
+def is_cable_row(row: dict[str, str]) -> bool:
+    return clean(row.get("parsed_source")).upper() in {"LV_CABLE", "MV_CABLE"}
+
+
 def mismatched_site_check(row: dict[str, str]) -> bool:
     if clean(row.get("status")).casefold() != "skipped_existing_on_site":
         return False
@@ -194,7 +202,9 @@ def valid_upload_history(rows: Iterable[dict[str, str]]) -> list[dict[str, str]]
     """Use confirmed successes after the last deletion or failed device lookup.
 
     Process events in append order. Cached manifest skips and legacy site checks
-    naming another PDF cannot establish confirmed coverage.
+    naming another PDF cannot establish confirmed coverage. Partial receipts are
+    per-file evidence only; callers needing a completed set check
+    ``COMPLETED_UPLOAD_STATUSES``.
     """
     successes: dict[str, list[dict[str, str]]] = defaultdict(list)
     for row in rows:
@@ -204,7 +214,7 @@ def valid_upload_history(rows: Iterable[dict[str, str]]) -> list[dict[str, str]]
             continue
         if status in UPLOAD_INVALIDATION_STATUSES:
             successes.pop(target, None)
-        elif status in COMPLETED_UPLOAD_STATUSES and not mismatched_site_check(row):
+        elif status in FILE_EVIDENCE_STATUSES and not mismatched_site_check(row):
             successes[target].append(row)
     return [row for records in successes.values() for row in records]
 
@@ -457,8 +467,12 @@ def build_cxalloy_report_status(
             verified_formal[target].update(hashes)
     # After a NETA Complete reset the same bytes return as a temporary set; they
     # are already on CxAlloy when they match the latest verified formal package.
+    # A partial attachment deletes nothing, so it never stands for the whole site set.
+    complete_formal_receipts = {
+        target: [row for row in rows if clean(row.get("status")).casefold() in COMPLETED_UPLOAD_STATUSES]
+        for target, rows in formal_receipts.items()}
     current_formal = latest_formal_upload_hashes(
-        [*snapshots, *retired_formal_snapshots(rename_rows)], formal_receipts)
+        [*snapshots, *retired_formal_snapshots(rename_rows)], complete_formal_receipts)
     prior_payload = read_status_payload(prior_status_manifest)
     trusted_prior = trusted_prior_status(prior_payload, upload_rows)
     completed_keys = completed_upload_keys(upload_rows) | completed_status_keys(
@@ -477,14 +491,33 @@ def build_cxalloy_report_status(
         report_names: list[str] = []
         missing_report_names: list[str] = []
         report_hashes: dict[str, str | None] = {}
+        superseded_hashes: dict[str, str | None] = {}
         report_files: dict[str, dict[str, Any]] = {}
+        # A formal (Complete) download supersedes the temporary copies of the same
+        # kind. Tracker keeps the temporary folder until the formal set is verified,
+        # so list only the formal files; temporary uploads stay as content evidence.
+        formal_kinds = {is_cable_row(row) for row in grouped_rows[device_name] if is_formal(row, "output_path")}
 
         for row in grouped_rows[device_name]:
             report_path = resolve_manifest_path(clean(row.get("output_path")), tracker_root)
+            path_key = str(report_path.resolve()).casefold()
+            if not is_formal(row, "output_path") and is_cable_row(row) in formal_kinds:
+                if path_key not in superseded_hashes:
+                    try:
+                        file_stat = report_path.stat()
+                    except OSError:
+                        file_stat = None
+                    superseded_hashes[path_key] = (
+                        hash_cache.sha256(report_path, path_key, file_stat)
+                        if file_stat is not None and stat.S_ISREG(file_stat.st_mode) and file_stat.st_size > 0
+                        else None)
+                if superseded_hashes[path_key] is not None:
+                    evidence.append(ReportEvidence(clean(row.get("source_path")), report_path,
+                                                   superseded_hashes[path_key], "temporary"))
+                continue
             # Match the uploader's package: multiple source rows can point to
             # one physical PDF. Count/hash that output once, retaining sources
             # separately for the conservative per-PDF evidence planner.
-            path_key = str(report_path.resolve()).casefold()
             if path_key not in report_hashes:
                 report_files[path_key] = {
                     "path": report_path,
@@ -503,7 +536,7 @@ def build_cxalloy_report_status(
                 else:
                     missing_report_names.append(report_path.name)
                     report_hashes[path_key] = None
-            if clean(row.get("parsed_source")).upper() in {"LV_CABLE", "MV_CABLE"}:
+            if is_cable_row(row):
                 report_files[path_key]["report_kind"] = "cable"
             report_files[path_key]["formal"] &= is_formal(row, "output_path")
             digest = report_hashes[path_key]
@@ -517,14 +550,16 @@ def build_cxalloy_report_status(
         missing_report_names.sort(key=str.casefold)
         current_hash = combined_sha256(existing_files) if existing_files else None
         content_plan = plan_upload(evidence, uploads_by_target[target.casefold()])
+        listed_paths = {report_file["path"] for report_file in report_files.values()}
         uploaded = bool(
             current_hash
             and not missing_report_names
             and (
                 (target.casefold(), current_hash) in completed_keys
                 or any(matches_upload_digest(current_hash, upload)
-                       for upload in valid_upload_history(uploads_by_target[target.casefold()]))
-                or (not content_plan.new_paths and not content_plan.review_paths)
+                       for upload in valid_upload_history(uploads_by_target[target.casefold()])
+                       if clean(upload.get("status")).casefold() in COMPLETED_UPLOAD_STATUSES)
+                or not any(path in listed_paths for path in (*content_plan.new_paths, *content_plan.review_paths))
             )
         )
         review_paths = set(content_plan.review_paths)
@@ -558,6 +593,10 @@ def build_cxalloy_report_status(
             >= clean(prior_attempt.get("uploaded_at"))
             else prior_attempt
         )
+        if clean(latest_attempt.get("status")).casefold() == PARTIAL_UPLOAD_STATUS:
+            # Tracker holds a report naming another device: the set is not complete on CxAlloy
+            # even when every listed file is (the held file may be an earlier temporary copy).
+            uploaded = False
 
         records.append(
             {

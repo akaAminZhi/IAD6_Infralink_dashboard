@@ -761,3 +761,53 @@ def test_hash_cache_rehash_ignores_poisoned_entry(tmp_path: Path) -> None:
     rehashed, cache = _build_with_cache(tmp_path, cache_path, rehash=True)
     assert (cache.hits, cache.misses) == (0, 1)
     assert rehashed["records"][0]["upload_status"] == "uploaded"
+
+
+def _package_sha(files: dict[str, bytes], stage: str, batch: str) -> str:
+    package = hashlib.sha256()
+    for name in sorted(files, key=str.casefold):
+        package.update(name.encode() + b"\0" + hashlib.sha256(files[name]).hexdigest().encode() + b"\0")
+    return hashlib.sha256(f"{stage}:{batch}:{package.hexdigest()}".encode()).hexdigest()
+
+
+@pytest.mark.parametrize("partial_uploaded", [False, True])
+def test_held_formal_set_lists_formal_files_once(tmp_path: Path, partial_uploaded: bool) -> None:
+    """Tracker keeps the temporary folder while a report names another device; count each file once."""
+    sha = lambda data: hashlib.sha256(data).hexdigest()
+    earlier = {"EQ-1-PM.pdf": b"pm", "EQ-3-CT.pdf": b"wrong device", "FDR-EQ-1.pdf": b"cable"}
+    current = {**earlier, "EQ-1-SEC.pdf": b"new secondary"}
+    device = {"device_name": "IAD06-EQ-1"}
+    rows = []
+    for stage, batch, files, folder in (("temporary", "temp", earlier, tmp_path / "_temporary" / "EQ-1"),
+                                        ("formal", "formal", current, tmp_path / "EQ-1")):
+        folder.mkdir(parents=True)
+        for name, data in files.items():
+            (folder / name).write_bytes(data)
+            rows.append({**device, "parsed_source": "LV_CABLE" if name.startswith("FDR") else "ASSET",
+                         "source_path": f"downloads/{stage}/EQ-1/{name}", "output_path": str(folder / name),
+                         "status": "skipped_existing", "source_sha256": sha(data),
+                         "report_stage": stage, "batch_id": batch})
+    receipts = [{"target_equipment": "EQ-1", "status": "uploaded", "report_stage": "temporary", "batch_id": "temp",
+                 "uploaded_at": "2026-12-01T10:00:00-05:00",
+                 "pdf_path": ";".join(f"_temporary/EQ-1/{name}" for name in sorted(earlier)),
+                 "source_path": ";".join(f"downloads/temporary/EQ-1/{name}" for name in sorted(earlier)),
+                 "sha256": _package_sha(earlier, "temporary", "temp")}]
+    if partial_uploaded:
+        attached = {name: data for name, data in current.items() if name != "EQ-3-CT.pdf"}
+        receipts.append({"target_equipment": "EQ-1", "status": "uploaded_partial", "report_stage": "formal",
+                         "batch_id": "formal", "uploaded_at": "2026-12-09T12:00:00-05:00",
+                         "pdf_path": ";".join(f"EQ-1/{name}" for name in sorted(attached)),
+                         "source_path": ";".join(f"downloads/formal/EQ-1/{name}" for name in sorted(attached)),
+                         "sha256": _package_sha(attached, "formal", "formal")})
+    rename_manifest, upload_manifest = tmp_path / "rename.csv", tmp_path / "upload.csv"
+    write_csv(rename_manifest, list(rows[0]), rows)
+    write_csv(upload_manifest, list(receipts[0]), receipts)
+
+    record, = build_cxalloy_report_status(rename_manifest, upload_manifest, tmp_path)["records"]
+    statuses = {report["report_name"]: report["upload_status"] for report in record["reports"]}
+    assert record["expected_report_count"] == len(statuses) == 4
+    assert statuses == {"EQ-1-PM.pdf": "uploaded", "EQ-3-CT.pdf": "uploaded", "FDR-EQ-1.pdf": "uploaded",
+                        "EQ-1-SEC.pdf": "uploaded" if partial_uploaded else "pending"}
+    # The held set is never complete, even when every file is on CxAlloy.
+    assert record["upload_status"] == "pending"
+    assert record["last_attempt_status"] == ("uploaded_partial" if partial_uploaded else "uploaded")

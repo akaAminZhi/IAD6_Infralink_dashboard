@@ -8,11 +8,11 @@ from typing import Any
 
 try:
     from .build_cxalloy_report_status import (
-        COMPLETED_UPLOAD_STATUSES, combined_sha256, is_formal, matches_upload_digest, valid_upload_history,
+        FILE_EVIDENCE_STATUSES, combined_sha256, is_formal, matches_upload_digest, valid_upload_history,
     )
 except ImportError:
     from build_cxalloy_report_status import (
-        COMPLETED_UPLOAD_STATUSES, combined_sha256, is_formal, matches_upload_digest, valid_upload_history,
+        FILE_EVIDENCE_STATUSES, combined_sha256, is_formal, matches_upload_digest, valid_upload_history,
     )
 
 def source_key(value: str) -> str:
@@ -46,7 +46,7 @@ def plan_upload(files: list[Any], history: list[dict[str, str]]) -> UploadPlan:
     for item in files:
         by_source[source_key(item.source_path)].append(item)
     for row in valid_upload_history(history):
-        if row.get("status", "").strip().casefold() not in COMPLETED_UPLOAD_STATUSES:
+        if row.get("status", "").strip().casefold() not in FILE_EVIDENCE_STATUSES:
             continue
         sources = [source_key(value) for value in row.get("source_path", "").split(";")]
         names = [filename(value) for value in row.get("pdf_path", "").split(";")]

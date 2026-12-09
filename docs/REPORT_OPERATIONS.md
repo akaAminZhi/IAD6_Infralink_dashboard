@@ -98,6 +98,15 @@ lifecycle `ownership_review` (organization, every formal device) and refresh
 inventory `ownership_errors` (devices the refresh scanned). An older manifest
 without the field shows the card as unavailable rather than zero.
 
+Tracker's uploader still attaches the set's other files to CxAlloy, without
+deleting, changing the NETA answer or marking completion (breaker lines are
+answered as after any upload), and records `uploaded_partial` for
+the files it attached. The CxAlloy Upload Verification panel lists only the
+formal files of such a set: Tracker keeps the temporary folder until the formal
+set is verified, and those copies count only as content evidence, not as more
+files. An `uploaded_partial` receipt proves its listed files; the device stays
+**Pending upload** until the corrected full set is uploaded.
+
 Infralink keeps a replaced main attachment, so the JC2 export still lists it
 after the refresh. `normalize_equipment.py` applies each published revision once
 (`scripts/etl/neta_report_revisions.py`): it drops main attachments present at
