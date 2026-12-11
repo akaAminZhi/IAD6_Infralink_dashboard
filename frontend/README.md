@@ -323,20 +323,31 @@ current page visit.
 After the first 2.5D visit, visible equipment models stay mounted when switching
 to 2D, so repeated view switches can reuse their SVG nodes. Static
 models, background regions and cable components are memoized; cable paths and
-both fit frames are cached. During a 2.5D drag, a bounded SVG canvas moves with a
-temporary compositor transform and the camera commits on release. Only models
-and cables near the visible camera are drawn. Small models use simpler 2.5D
+both fit frames are cached. During a drag in either view, the SVG canvas moves
+with a compositor transform. The camera commits on release and when a long drag
+reaches the canvas margin. In 2.5D, only models and cables near the visible camera
+are drawn. Small models use simpler 2.5D
 enclosures; dense floors reuse shared 2.5D silhouettes instead of repeated
 shapes. GEN6 generators always retain their original detailed models, including
 when zoomed out or on dense floors. Selected and inspected equipment keeps its
-full detail. The 2D view continues to use its existing camera updates.
+full detail.
 
 For a repeatable dense-floor check, start the dashboard preview and run
 `python scripts/perf_layout.py --factor 8 --dpr 2`. The script duplicates the
 local Layout manifest, including its room/fixed regions, in the browser request
 only, then compares 2D and 2.5D SVG node counts, drag frames and camera updates.
+`first_scene_s` measures navigation through the first visible model. `ready_s`
+also includes the settling delay and any requested zoom or cable controls.
 Cable totals include underground and background outdoor layers. `--zoom-clicks 5 --drag-step 8`
 exercises a zoomed view and a longer drag across the culling margin.
+Add `--wheel` to measure a notch in each direction before the drag. The result
+includes the time to the first preview transform, the time to the target scale,
+the viewBox commit, the second animation frame after commit as a proxy for
+paint, and the largest scale change between sampled frames. Coarse 2.5D zoom
+steps interpolate before the detailed SVG refresh. Pinch follows the fingers,
+and explicit reduced motion skips the interpolation.
+Use `--wheel-burst` to also count viewBox commits and frame gaps during six
+consecutive wheel notches.
 
 The Layout builder reads normalized SystemElements `equipment_type` to include
 feeder cables and exclude terminations. FDR IDs with two complete equipment IDs

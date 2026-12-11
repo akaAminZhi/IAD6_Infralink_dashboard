@@ -254,7 +254,7 @@ geometry remains intact. Room labels have fixed positions in the background;
 included in the shared fit bounds. The 2D labels keep their inside positions.
 Equipment is drawn above them, and all lightning markers are drawn together in
 the final SVG layer. Energized has a stronger red fill/border. The SVG uses
-a fixed-size canvas and a movable viewBox, pointer capture for panning, and a
+an overscanned canvas and a movable viewBox, pointer capture for panning, and a
 non-passive wheel handler with cursor-anchored zoom. Global search suggestions
 select the appropriate floor and focus the device. A single Energize today
 toggle and reset controls replace the equipment-status selector.
@@ -369,24 +369,38 @@ Layout performance separates static model geometry from selection overlays and
 uses memoized equipment/cable/background components with stable event callbacks.
 Current-floor 2.5D SVG models remain mounted, hidden, after switching to 2D;
 floor changes still replace floor-local geometry. Cable paths, lookup indexes,
-diagnostic counts and both view fit frames are memoized. `useFrameState.ts`
-coalesces wheel/pan updates using requestAnimationFrame, flushes final drag
-positions and cancels queued camera movement on explicit commands or unmount.
-2.5D wheel zoom does not use that path. The measured bottleneck is GPU raster of
-the whole SVG (hundreds of ms per raster on integrated GPUs), not React. During a
-2.5D wheel gesture `LayoutPlanPage` previews zoom as a rAF-eased inline CSS
-transform on the pan layer (`layoutViewportTransform`, `interpolateLayoutTransform`
-and `rebaseLayoutTransform` in `layoutPlanUtils.ts`). It commits the accumulated
-viewBox once, 160 ms after the last wheel event, so culling/LOD refresh only
-then. Constraints that keep the preview raster-free: the 2.5D pan layer stays
-permanently `will-change: transform` (promoting/demoting it re-rasters); easing
-uses rAF plus inline styles, never `element.animate()` (Chrome re-rasters at the
-animation's target scale); no mid-gesture viewBox rebase; hover inspection is
-suppressed while a wheel zoom is active; lightning marks render in a separate
-overlay `<svg data-layout-overlay="lightning">` with its own layer, and
-`[data-layout-gesture]` pauses their breathing animation, because any animated
-child inside the scene SVG repaints the whole SVG. Pointer down settles a pending
-wheel zoom first. Plan-view wheel zoom keeps the `useFrameState` viewBox path.
+diagnostic counts and both view fit frames are memoized. Search builds its index
+when a query is entered, and the initial 2.5D scene draws at the measured map
+size so it starts at the correct model detail and warning-marker sizes.
+Hover and keyboard focus update the inspection card and the affected equipment
+models directly, without reconciling the cable and floor layers.
+`layoutCableRouting.ts` caches segment bounds and ends a route-scoring pass when
+the candidate cannot beat the current score. During a drag in either view, a CSS
+translation previews movement. The camera commits when the pointer reaches the
+overscan margin or releases, and keeps the position under the pointer across
+each commit. `useFrameState.ts` coalesces 2D pinch and wheel updates using
+requestAnimationFrame and cancels queued movement on explicit camera commands.
+In 2.5D, wheel, zoom buttons and touch pinch preview their scale and position
+on the composited pan layer using `layoutViewportTransform`. A coarse wheel or
+button sequence starts with an immediate partial step. When both endpoints
+fit in the overscanned drawing, a browser transform animation scales the
+existing layer and keeps the cursor anchor fixed. Frame updates handle motion
+that reaches the drawing margin. Small trackpad and pinch updates follow the
+input. Consecutive mouse notches share a 128 ms quiet window before the sharp
+SVG commit, and pinch commits on release. The reduced-motion preference skips
+the interpolation. A zoom-out or moving pinch can commit earlier at the
+overscan margin. Drag starts from the currently displayed camera and can carry its zoom
+preview through to release. Culling, model detail and marker size refresh on
+commit. Cable culling checks cached path spans, the measured SVG area and room
+for fixed-pixel strokes and warning markers. Dense, zoomed scenes limit both
+the drawn margin and the SVG surface to a 24% buffer on each edge. The viewBox
+and both SVG surfaces share that margin, keeping the map anchored when it changes.
+The pan layer keeps `will-change: transform`. A wheel gesture hides the hover
+card and retains the inspected model until the vector update. The separate
+`<svg data-layout-overlay="lightning">` pauses its markers via
+`[data-layout-lightning-paused]`. Only cables with report warnings receive a
+camera-dependent marker size.
+GPU rasterization of a dense SVG can still take multiple display frames at commit.
 Hide all cables removes cable marks/hit targets without changing connection data;
 Global view, search and floor/view changes preserve the user's visibility choice.
 

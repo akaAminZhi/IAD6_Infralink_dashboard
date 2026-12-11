@@ -870,7 +870,7 @@ describe("2.5D Layout connections", () => {
     expect(readView()).toEqual(initial);
   });
 
-  it("previews 2.5D wheel zoom as a pan-layer transform and commits the viewBox when idle", async () => {
+  it("draws an intermediate frame for a 2.5D wheel notch before committing the viewBox", async () => {
     isometricDataset();
     const { container } = render(<LayoutPlanPage />);
     const map = await screen.findByRole("img", { name: "All floors equipment layout" });
@@ -878,10 +878,89 @@ describe("2.5D Layout connections", () => {
     const layer = container.querySelector<HTMLElement>("[data-layout-pan]")!;
     const initial = map.getAttribute("viewBox");
     fireEvent.wheel(map, { deltaY: -100, clientX: 180, clientY: 140 });
-    await waitFor(() => expect(layer.style.transform).toMatch(/scale\(1\.\d+\)/));
+    const onset = Number(layer.style.transform.match(/scale\(([^)]+)\)/)?.[1]);
+    expect(onset).toBeGreaterThan(1);
+    expect(onset).toBeLessThan(1.16);
+    await act(async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())); });
+    const scale = Number(layer.style.transform.match(/scale\(([^)]+)\)/)?.[1]);
+    expect(scale).toBeGreaterThan(onset);
+    expect(scale).toBeLessThan(1.16);
     expect(map.getAttribute("viewBox")).toBe(initial);
     await waitFor(() => expect(map.getAttribute("viewBox")).not.toBe(initial));
     expect(layer.style.transform).toBe("");
+  });
+
+  it("keeps inspected equipment geometry stable until the zoom drawing commits", async () => {
+    isometricDataset();
+    render(<LayoutPlanPage />);
+    const map = await screen.findByRole("img", { name: "All floors equipment layout" });
+    vi.spyOn(map, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 400 } as DOMRect);
+    const device = map.querySelector("[data-annotation-id]")!;
+    fireEvent.focus(device);
+    expect(device).toHaveAttribute("aria-describedby", "layout-equipment-tooltip");
+    fireEvent.wheel(map, { deltaY: -100, clientX: 180, clientY: 140 });
+    fireEvent.blur(device);
+    expect(device).toHaveAttribute("aria-describedby", "layout-equipment-tooltip");
+    await waitFor(() => expect(device).not.toHaveAttribute("aria-describedby"));
+  });
+
+  it("keeps two spaced mouse wheel notches on one preview before redrawing", async () => {
+    isometricDataset();
+    render(<LayoutPlanPage />);
+    const map = await screen.findByRole("img", { name: "All floors equipment layout" });
+    vi.spyOn(map, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 400 } as DOMRect);
+    const initial = map.getAttribute("viewBox");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame", "performance"] });
+    try {
+      const wheel = () => fireEvent.wheel(map, { deltaY: -100, clientX: 180, clientY: 140 });
+      wheel();
+      act(() => vi.advanceTimersByTime(112));
+      expect(map).toHaveAttribute("viewBox", initial);
+      wheel();
+      act(() => vi.advanceTimersByTime(112));
+      expect(map).toHaveAttribute("viewBox", initial);
+      act(() => vi.advanceTimersByTime(64));
+      expect(Number(map.getAttribute("viewBox")!.split(" ")[2])).toBeCloseTo(Number(initial!.split(" ")[2]) / 1.16 ** 2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pans a pending 2.5D zoom preview without committing an intermediate viewBox", async () => {
+    isometricDataset();
+    const { container } = render(<LayoutPlanPage />);
+    const map = await screen.findByRole("img", { name: "All floors equipment layout" });
+    vi.spyOn(map, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 400 } as DOMRect);
+    const layer = container.querySelector<HTMLElement>("[data-layout-pan]")!;
+    const pointer = (type: string, x: number) => fireEvent(map,
+      Object.assign(new Event(type, { bubbles: true, cancelable: true }), { pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: 200 }));
+    const initial = map.getAttribute("viewBox")!;
+    fireEvent.wheel(map, { deltaY: -100, clientX: 300, clientY: 200 });
+    await act(async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())); });
+    const shown = Number(layer.style.transform.match(/scale\(([^)]+)\)/)?.[1]);
+    pointer("pointerdown", 300);
+    pointer("pointermove", 340);
+    expect(map).toHaveAttribute("viewBox", initial);
+    expect(Number(layer.style.transform.match(/scale\(([^)]+)\)/)?.[1])).toBeCloseTo(shown);
+    pointer("pointerup", 340);
+    expect(Number(map.getAttribute("viewBox")!.split(" ")[2]) / Number(initial.split(" ")[2])).toBeCloseTo(1 / shown);
+    expect(layer.style.transform).toBe("");
+  });
+
+  it("rebases a rapid 2.5D zoom-out when the preview runs past its margin", async () => {
+    isometricDataset();
+    const { container } = render(<LayoutPlanPage />);
+    const map = await screen.findByRole("img", { name: "All floors equipment layout" });
+    vi.spyOn(map, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 400 } as DOMRect);
+    const width = () => Number(map.getAttribute("viewBox")!.split(" ")[2]);
+    const initial = width();
+    fireEvent.wheel(map, { deltaY: 400, clientX: 180, clientY: 140 });
+    await waitFor(() => {
+      expect(width() / initial).toBeCloseTo(Math.pow(1.16, 4));
+      expect(container.querySelector<HTMLElement>("[data-layout-pan]")!.style.transform).toBe("");
+    });
+    fireEvent.wheel(map, { deltaY: -400, clientX: 180, clientY: 140 });
+    await waitFor(() => expect(width()).toBeCloseTo(initial));
   });
 
   it("defaults to both floors in 2.5D, draws unique endpoints, and shows cable IDs and test evidence", async () => {
@@ -1219,6 +1298,24 @@ describe("2.5D Layout connections", () => {
     pathSpy.mockRestore();
   });
 
+  it("moves the 2.5D inspection to the newly focused device and clears it on blur", async () => {
+    isometricDataset();
+    render(<LayoutPlanPage />);
+    const fixed = await screen.findByRole("button", { name: "EQ-FIX: Not Energized" });
+    const local = screen.getByRole("button", { name: /^EQ-1:/ });
+    fireEvent.focus(fixed);
+    expect(fixed).toHaveAttribute("aria-describedby", "layout-equipment-tooltip");
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Shared Outdoor Equipment");
+    fireEvent.focus(local);
+    fireEvent.blur(fixed);
+    expect(fixed).not.toHaveAttribute("aria-describedby");
+    expect(local).toHaveAttribute("aria-describedby", "layout-equipment-tooltip");
+    expect(screen.getByRole("tooltip")).toHaveTextContent("EQ-1");
+    fireEvent.blur(local);
+    expect(local).not.toHaveAttribute("aria-describedby");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
   it("does not select a cable when dragging its path to pan", async () => {
     isometricDataset();
     const user = userEvent.setup();
@@ -1237,6 +1334,25 @@ describe("2.5D Layout connections", () => {
     expect(map.getAttribute("viewBox")).not.toBe(original);
     expect(map.closest("[data-layout-pan]")).not.toHaveStyle({ transform: "translate(50px, 30px)" });
     expect(screen.queryByLabelText("Cable details")).not.toBeInTheDocument();
+  });
+
+  it("clears an uncommitted pan preview when Escape restores the global view", async () => {
+    isometricDataset();
+    const user = userEvent.setup();
+    render(<LayoutPlanPage />);
+    const map = await screen.findByRole("img", { name: "All floors equipment layout" });
+    vi.spyOn(map, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 400 } as DOMRect);
+    const initial = map.getAttribute("viewBox")!;
+    await user.pointer([
+      { target: map, keys: "[MouseLeft>]", coords: { clientX: 100, clientY: 100 } },
+      { target: map, coords: { clientX: 160, clientY: 140 } },
+    ]);
+    const layer = map.closest("[data-layout-pan]");
+    expect(layer).toHaveStyle({ transform: "translate(60px, 40px)" });
+    fireEvent.keyDown(map, { key: "Escape" });
+    expect(layer).not.toHaveStyle({ transform: "translate(60px, 40px)" });
+    expect(screen.getByLabelText("Layout map")).not.toHaveAttribute("data-layout-gesture");
+    expect(map).toHaveAttribute("viewBox", initial);
   });
 
   it("restores the entire scene, search and camera with Global view without changing planned statuses", async () => {
@@ -1329,6 +1445,11 @@ describe("LayoutPlanPage", () => {
     await user.click(screen.getByRole("button", { name: "Box select" }));
     touch("pointerdown", 1, 200); touch("pointerdown", 2, 400);
     touch("pointermove", 1, 100); touch("pointermove", 2, 500);
+    if (view === "isometric") {
+      const layer = map.querySelector<HTMLElement>("[data-layout-pan]")!;
+      expect(Number(layer.style.transform.match(/scale\(([^)]+)\)/)?.[1])).toBeCloseTo(2);
+      expect(svg).toHaveAttribute("viewBox", original);
+    }
     touch("pointerup", 1, 100); touch("pointerup", 2, 500);
     expect(svg.getAttribute("viewBox")).not.toBe(original);
     expect(screen.getByRole("button", { name: "EQ-1: Energized" })).toHaveAttribute("aria-pressed", "false");
@@ -1620,20 +1741,47 @@ describe("LayoutPlanPage", () => {
     await waitFor(() => expect(Number(map.getAttribute("viewBox")!.split(" ")[2])).toBeGreaterThan(zoomed[2]));
   });
 
-  it("pans when dragging from equipment and suppresses accidental selection", async () => {
+  it("previews a 2D drag from equipment and commits the camera once without selecting", async () => {
     const user = userEvent.setup();
     render(<LayoutPlanPage />);
     const device = await screen.findByRole("button", { name: "EQ-1: Energized" });
     const map = screen.getByRole("img", { name: /^(First Floor|All floors) equipment layout$/ });
     vi.spyOn(map, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 400 } as DOMRect);
-    const original = map.getAttribute("viewBox");
+    const original = map.getAttribute("viewBox")!;
+    const layer = map.closest("[data-layout-pan]");
     await user.pointer([
       { target: device, keys: "[MouseLeft>]", coords: { clientX: 200, clientY: 150 } },
       { target: device, coords: { clientX: 250, clientY: 180 } },
-      { target: device, keys: "[/MouseLeft]", coords: { clientX: 250, clientY: 180 } },
     ]);
-    expect(map.getAttribute("viewBox")).not.toBe(original);
+    expect(map).toHaveAttribute("viewBox", original);
+    expect(layer).toHaveStyle({ transform: "translate(50px, 30px)" });
+    await user.pointer({ target: device, keys: "[/MouseLeft]", coords: { clientX: 250, clientY: 180 } });
+    const [x, y, width, height] = original.split(" ").map(Number);
+    const scale = Math.min(600 * 1.8 / width, 400 * 1.8 / height);
+    const moved = map.getAttribute("viewBox")!.split(" ").map(Number);
+    [x - 50 / scale, y - 30 / scale, width, height].forEach((value, index) => expect(moved[index]).toBeCloseTo(value));
+    expect(layer).not.toHaveStyle({ transform: "translate(50px, 30px)" });
     expect(screen.queryByRole("button", { name: "Energize today" })).not.toBeInTheDocument();
+  });
+
+  it.each(["plan", "isometric"])("keeps the camera under the pointer after a long %s drag crosses the preview margin", async (view) => {
+    localStorage.setItem(LAYOUT_VIEW_KEY, view);
+    const user = userEvent.setup();
+    render(<LayoutPlanPage />);
+    const map = await screen.findByRole("img", { name: /^(First Floor|All floors) equipment layout$/ });
+    vi.spyOn(map, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 400 } as DOMRect);
+    const readView = () => map.getAttribute("viewBox")!.split(" ").map(Number);
+    const [x, y, width, height] = readView();
+    const scale = Math.min(600 * 1.8 / width, 400 * 1.8 / height);
+    await user.pointer([
+      { target: map, keys: "[MouseLeft>]", coords: { clientX: 50, clientY: 100 } },
+      { target: map, coords: { clientX: 300, clientY: 100 } },
+    ]);
+    expect(readView()[0]).toBeCloseTo(x - 250 / scale);
+    await user.pointer({ target: map, coords: { clientX: 365, clientY: 100 } });
+    expect(map.closest("[data-layout-pan]")).toHaveStyle({ transform: "translate(65px, 0px)" });
+    await user.pointer({ target: map, keys: "[/MouseLeft]", coords: { clientX: 365, clientY: 100 } });
+    [x - 315 / scale, y, width, height].forEach((value, index) => expect(readView()[index]).toBeCloseTo(value));
   });
 
   it("shows a retryable missing dataset error", async () => {

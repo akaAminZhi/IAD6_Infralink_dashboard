@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { CircleAlert } from "lucide-react";
 import type { LayoutCableRecord, PowerPlanPoint } from "../../types/data";
-import { LAYOUT_CABLE_MISSING_REPORT_MESSAGE, LAYOUT_CABLE_TEST_STATES, layoutCableMissingReport, layoutCableTestState } from "../../utils/cableTestUtils";
+import { LAYOUT_CABLE_MISSING_REPORT_MESSAGE, LAYOUT_CABLE_TEST_STATES, layoutCableTestState } from "../../utils/cableTestUtils";
 import { ENERGIZED_LAYOUT_CABLE_LABEL, LAYOUT_STATUS_COLORS } from "../../utils/layoutPlanUtils";
 
 export const LayoutCable = memo(function LayoutCable({ cable, energized, path, markerPoint, markerSize, route, zone, externalKind, hubEquipmentKey, selected, active, dimmed, selectionMode, onSelect }: {
@@ -9,7 +9,7 @@ export const LayoutCable = memo(function LayoutCable({ cable, energized, path, m
   energized: boolean;
   path: string;
   markerPoint: PowerPlanPoint;
-  markerSize: number;
+  markerSize: number | null;
   route: "arc" | "long" | "underground";
   zone: "fixed" | "mixed" | "room";
   externalKind?: "cross-floor" | "shared-feed";
@@ -21,7 +21,7 @@ export const LayoutCable = memo(function LayoutCable({ cable, energized, path, m
   onSelect: (cableId: string) => void;
 }) {
   const stateKey = layoutCableTestState(cable), state = LAYOUT_CABLE_TEST_STATES[stateKey];
-  const missingReport = layoutCableMissingReport(cable);
+  const missingReport = markerSize !== null;
   const description = [state.label, energized ? ENERGIZED_LAYOUT_CABLE_LABEL : null,
     missingReport ? LAYOUT_CABLE_MISSING_REPORT_MESSAGE : null].filter(Boolean).join(" · ");
   const lineWidth = active ? 5.3 : externalKind === "cross-floor" ? 1.8 : zone === "fixed" ? 3.3 : zone === "mixed" ? 2.8 : 2.5;

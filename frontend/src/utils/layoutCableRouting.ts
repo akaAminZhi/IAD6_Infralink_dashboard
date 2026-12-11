@@ -10,17 +10,35 @@ function containingRoom(row: LayoutEquipmentRecord, rooms: LayoutRegionRecord[])
     p.x >= room.rect.x && p.x <= room.rect.x + room.rect.width && p.y >= room.rect.y && p.y <= room.rect.y + room.rect.height);
 }
 
-interface Segment { a: PowerPlanPoint; b: PowerPlanPoint; index: number }
-const cross = (a: PowerPlanPoint, b: PowerPlanPoint, c: PowerPlanPoint) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-function intersects(a: PowerPlanPoint, b: PowerPlanPoint, c: PowerPlanPoint, d: PowerPlanPoint) {
-  return Math.max(Math.min(a.x, b.x), Math.min(c.x, d.x)) <= Math.min(Math.max(a.x, b.x), Math.max(c.x, d.x)) &&
-    Math.max(Math.min(a.y, b.y), Math.min(c.y, d.y)) <= Math.min(Math.max(a.y, b.y), Math.max(c.y, d.y)) &&
-    cross(a, b, c) * cross(a, b, d) < -1e-7 && cross(c, d, a) * cross(c, d, b) < -1e-7;
+interface Segment {
+  a: PowerPlanPoint;
+  b: PowerPlanPoint;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  index: number;
+  lastProbe: number;
 }
 
-function selfCrosses(points: PowerPlanPoint[]) {
-  for (let i = 1; i < points.length; i++) for (let j = i + 2; j < points.length; j++)
-    if (intersects(points[i - 1], points[i], points[j - 1], points[j])) return true;
+function pathSegments(points: PowerPlanPoint[], index: number): Segment[] {
+  return points.slice(1).map((b, i) => {
+    const a = points[i];
+    return { a, b, left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), top: Math.min(a.y, b.y),
+      bottom: Math.max(a.y, b.y), index, lastProbe: 0 };
+  });
+}
+
+const cross = (a: PowerPlanPoint, b: PowerPlanPoint, c: PowerPlanPoint) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+function intersects(first: Segment, second: Segment) {
+  if (!(first.left <= second.right && second.left <= first.right && first.top <= second.bottom && second.top <= first.bottom)) return false;
+  return cross(first.a, first.b, second.a) * cross(first.a, first.b, second.b) < -1e-7 &&
+    cross(second.a, second.b, first.a) * cross(second.a, second.b, first.b) < -1e-7;
+}
+
+function selfCrosses(segments: Segment[]) {
+  for (let i = 0; i < segments.length; i++) for (let j = i + 2; j < segments.length; j++)
+    if (intersects(segments[i], segments[j])) return true;
   return false;
 }
 
@@ -51,10 +69,14 @@ function pathPoints(path: string): PowerPlanPoint[] {
 function chooseRoutes(connections: PlacedLayoutCable[], candidates: ReadonlyMap<string, PlacedLayoutCable[]>): PlacedLayoutCable[] {
   if (!candidates.size) return connections;
   const lanes = layoutCableLanes(connections);
-  const current = [...connections];
   const grid = new Map<string, Set<Segment>>();
   const inserted: { key: string; segment: Segment }[][] = connections.map(() => []);
-  const points = connections.map((c, index) => pathPoints(layoutCablePath(c, lanes[index])));
+  const prepare = (connection: PlacedLayoutCable, index: number) => {
+    const segments = pathSegments(pathPoints(layoutCablePath(connection, lanes[index])), index);
+    const length = segments.reduce((sum, { a, b }) => sum + Math.hypot(b.x - a.x, b.y - a.y), 0);
+    return { connection, segments, length };
+  };
+  const current = connections.map(prepare);
   const cells = (a: PowerPlanPoint, b: PowerPlanPoint) => {
     const keys: string[] = [];
     if (![a.x, a.y, b.x, b.y].every(Number.isFinite)) return keys;
@@ -73,56 +95,64 @@ function chooseRoutes(connections: PlacedLayoutCable[], candidates: ReadonlyMap<
     return keys;
   };
   const insert = (index: number) => {
-    if (isUndergroundCable(current[index].cable)) return;
-    for (let j = 1; j < points[index].length; j++) {
-      const segment = { a: points[index][j - 1], b: points[index][j], index };
+    const { connection, segments } = current[index];
+    if (isUndergroundCable(connection.cable)) return;
+    for (const segment of segments) {
       for (const key of cells(segment.a, segment.b)) {
         const bucket = grid.get(key) ?? new Set<Segment>(); bucket.add(segment); grid.set(key, bucket); inserted[index].push({ key, segment });
       }
     }
   };
-  points.forEach((_, index) => insert(index));
-  const countCrossings = (route: PowerPlanPoint[], index: number) => {
-    const crossed = new Set<number>();
-    for (let j = 1; j < route.length; j++) {
-      const seen = new Set<Segment>();
-      for (const key of cells(route[j - 1], route[j])) {
-        for (const segment of grid.get(key) ?? []) {
-          if (segment.index === index || crossed.has(segment.index) || seen.has(segment)) continue;
-          seen.add(segment);
-          if (intersects(route[j - 1], route[j], segment.a, segment.b)) crossed.add(segment.index);
+  current.forEach((_, index) => insert(index));
+  // One stamp per route being scored and one per leg avoid allocating sets in the grid scan.
+  const crossed = new Uint32Array(connections.length);
+  let routeProbe = 0, segmentProbe = 0;
+  const routeScore = (route: ReturnType<typeof prepare>, index: number, limit = Number.POSITIVE_INFINITY) => {
+    routeProbe += 1;
+    let crossings = 0;
+    for (const leg of route.segments) {
+      segmentProbe += 1;
+      for (const key of cells(leg.a, leg.b)) {
+        const bucket = grid.get(key);
+        if (!bucket) continue;
+        for (const segment of bucket) {
+          if (segment.index === index || crossed[segment.index] === routeProbe || segment.lastProbe === segmentProbe) continue;
+          segment.lastProbe = segmentProbe;
+          if (intersects(leg, segment)) {
+            crossed[segment.index] = routeProbe;
+            crossings += 1;
+            // Every further crossing increases the score. Stop once this route cannot win.
+            if (crossings * 1e6 + route.length >= limit - 1e-6) return Number.POSITIVE_INFINITY;
+          }
         }
       }
     }
-    return crossed.size;
+    return crossings * 1e6 + route.length;
   };
-  const length = (route: PowerPlanPoint[]) => route.slice(1).reduce((sum, p, index) => sum + Math.hypot(p.x - route[index].x, p.y - route[index].y), 0);
   const indexes = new Map(connections.map((c, index) => [c.cable.cable_id, index]));
   const choices = [...candidates].map(([id, variants]) => {
     const index = indexes.get(id)!;
-    return { index, variants: variants.map((connection) => {
-      const route = pathPoints(layoutCablePath(connection, lanes[index]));
-      return { connection, route, length: length(route) };
-    }).filter(({ route }) => !selfCrosses(route)) };
+    return { index, variants: variants.map((connection) => prepare(connection, index)).filter(({ segments }) => !selfCrosses(segments)) };
   }).sort((a, b) => connections[a.index].cable.cable_id.localeCompare(connections[b.index].cable.cable_id));
   for (let pass = 0; pass < 2; pass++) {
     let changed = false;
     for (const { index, variants } of choices) {
-      let best = { connection: current[index], route: points[index], length: length(points[index]) };
-      let bestScore = variants.some((variant) => variant.connection === current[index]) ? countCrossings(best.route, index) * 1e6 + best.length : Number.POSITIVE_INFINITY;
+      let best = current[index];
+      let bestScore = variants.includes(best) ? routeScore(best, index) : Number.POSITIVE_INFINITY;
       for (const variant of variants) {
-        const score = countCrossings(variant.route, index) * 1e6 + variant.length;
+        if (variant === current[index]) continue;
+        const score = routeScore(variant, index, bestScore);
         if (score < bestScore - 1e-6) { best = variant; bestScore = score; }
       }
-      if (best.connection !== current[index]) {
+      if (best !== current[index]) {
         for (const { key, segment } of inserted[index]) grid.get(key)!.delete(segment);
         inserted[index] = [];
-        current[index] = best.connection; points[index] = best.route; insert(index); changed = true;
+        current[index] = best; insert(index); changed = true;
       }
     }
     if (!changed) break;
   }
-  return current;
+  return current.map(({ connection }) => connection);
 }
 
 /** Keep equipment pinned; fan related feeders along ordered, parallel aisle tracks. */

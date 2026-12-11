@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LayoutEquipmentRecord, LayoutPlanManifest, LayoutRegionRecord } from "../types/data";
-import { equipmentInLayoutSelection, insetEquipmentRect, layoutCanvasPoint, layoutRoomLabels, layoutSelectionRect, layoutViewportTransform, planLayoutSelection, rebaseLayoutTransform, visibleLayoutRegions, zoomLayoutViewport } from "./layoutPlanUtils";
+import { equipmentInLayoutSelection, insetEquipmentRect, interpolateLayoutViewport, layoutCanvasPoint, layoutRoomLabels, layoutSelectionRect, layoutViewportTransform, planLayoutSelection, visibleLayoutRegions, zoomLayoutViewport } from "./layoutPlanUtils";
 
 describe("layout geometry", () => {
   it("retains distinct fixed POD placements while avoiding copied regions on later floors", () => {
@@ -43,17 +43,30 @@ describe("layout geometry", () => {
     expect(layoutViewportTransform(view, view, canvas)).toEqual({ x: 0, y: 0, scale: 1 });
   });
 
+  it("keeps the fixed cursor anchor at each intermediate scale", () => {
+    const canvas = { left: 0, top: 0, width: 600, height: 400 };
+    const view = { x: 50, y: 80, width: 400, height: 200 };
+    const anchor = layoutCanvasPoint(view, canvas, 125, 140);
+    const target = zoomLayoutViewport(view, view, 0.25, anchor);
+    const halfway = interpolateLayoutViewport(view, target, 0.5);
+    expect(halfway.width / view.width).toBeCloseTo(0.5);
+    const shown = layoutCanvasPoint(halfway, canvas, 125, 140);
+    expect(shown.x).toBeCloseTo(anchor.x);
+    expect(shown.y).toBeCloseTo(anchor.y);
+    expect(interpolateLayoutViewport(view, target, 1)).toBe(target);
+  });
+
   it("keeps the on-screen preview unchanged when the content underneath is re-rendered mid-gesture", () => {
     const canvas = { width: 600, height: 400 };
     const rendered = { x: 0, y: 0, width: 400, height: 200 };
     const next = zoomLayoutViewport(rendered, rendered, 1.7, { x: 120, y: 60 });
     const target = zoomLayoutViewport(rendered, rendered, 2.2, { x: 90, y: 40 });
     const shown = layoutViewportTransform(rendered, target, canvas);
-    const rebased = rebaseLayoutTransform(shown, layoutViewportTransform(rendered, next, canvas));
-    const direct = layoutViewportTransform(next, target, canvas);
-    expect(rebased.scale).toBeCloseTo(direct.scale, 10);
-    expect(rebased.x).toBeCloseTo(direct.x, 8);
-    expect(rebased.y).toBeCloseTo(direct.y, 8);
+    const moved = layoutViewportTransform(rendered, next, canvas);
+    const rebased = layoutViewportTransform(next, target, canvas);
+    expect(rebased.scale * moved.scale).toBeCloseTo(shown.scale, 10);
+    expect(rebased.x + moved.x * rebased.scale).toBeCloseTo(shown.x, 8);
+    expect(rebased.y + moved.y * rebased.scale).toBeCloseTo(shown.y, 8);
   });
 
   it("keeps room labels centered at a fixed position inside the room", () => {

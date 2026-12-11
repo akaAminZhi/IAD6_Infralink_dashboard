@@ -15,6 +15,7 @@ import { IsometricEquipment, SimpleIsometricSymbols } from "../components/layout
 import { FeederCableAtpReports } from "../components/layout/FeederCableAtpReports";
 import { LayoutCable } from "../components/layout/LayoutCable";
 import { LayoutBackground } from "../components/layout/LayoutBackground";
+import { LayoutEquipmentTooltip, type LayoutEquipmentTooltipHandle } from "../components/layout/LayoutEquipmentTooltip";
 import { LayoutFloorGround } from "../components/layout/LayoutFloorGround";
 import { useFrameState } from "../hooks/useFrameState";
 import { useLayoutEnergizations } from "../hooks/useLayoutEnergizations";
@@ -23,39 +24,40 @@ import { useNetaReportManifest } from "../contexts/NetaReportManifestContext";
 import { useDashboardResources } from "../contexts/DashboardResourcesContext";
 import type { Equipment, LayoutCableRecord, LayoutEquipmentRecord, LayoutPlanManifest, PowerPlanRect } from "../types/data";
 import { buildLayoutSearchEntries, searchLayoutEntries, type LayoutSearchEntry } from "../utils/layoutSearchUtils";
+import { layoutCablePaintsInViewport } from "../utils/layoutCableVisibility";
 import { fetchJson } from "../utils/dataLoaders";
 import { formatDateTime } from "../utils/formatters";
 import { LAYOUT_CABLE_MISSING_REPORT_MESSAGE, LAYOUT_CABLE_TEST_STATES, layoutCableMissingReport, layoutCableTestState, type LayoutCableTestState } from "../utils/cableTestUtils";
 import { getLayoutCableReportNames } from "../utils/layoutReportUtils";
 import { getNetaReportNames } from "../utils/netaReports";
-import { ALL_LAYOUT_FLOORS, buildCombinedLayoutScene, isometricLayoutEquipment, layoutCableGeometry, layoutFloorFootprint } from "../utils/layoutSceneUtils";
+import { ALL_LAYOUT_FLOORS, buildCombinedLayoutScene, isometricLayoutEquipment, layoutCableGeometry } from "../utils/layoutSceneUtils";
 import {
   DEVICE_KIND_LABELS, LAYOUT_VIEW_KEY, layoutCableLanes, layoutConnectionBounds, layoutDeviceHeight, layoutDeviceKind,
   placedLayoutCables, projectLayoutPoint, projectedLayoutBounds, projectedLayoutRoomLabel, type PlacedLayoutCable,
 } from "../utils/layoutIsometricUtils";
 import {
-  baselineLayoutStatus, equipmentInLayoutSelection, interpolateLayoutTransform, insetEquipmentRect, layoutBounds,
+  baselineLayoutStatus, equipmentInLayoutSelection, insetEquipmentRect, interpolateLayoutViewport, layoutBounds,
   layoutCableEndpoint, layoutCableIsEnergized, layoutCanvasPoint, layoutEquipmentAcrossFloors, layoutEquipmentStatus, layoutManualEnergization, layoutRoomLabels,
-  layoutSelectionRect, layoutViewportTransform, planLayoutSelection, rebaseLayoutTransform, type LayoutTransform,
+  layoutSelectionRect, layoutViewportTransform, planLayoutSelection, type LayoutTransform,
   ENERGIZED_LAYOUT_CABLE_LABEL, LAYOUT_OVERRIDES_KEY, LAYOUT_STATUS_COLORS, LAYOUT_STATUS_LABELS, readLayoutOverrides,
   visibleLayoutEquipment, visibleLayoutRegions, zoomLayoutViewport, type LayoutStatus,
 } from "../utils/layoutPlanUtils";
 
-const EquipmentRectangle = memo(function EquipmentRectangle({ record, status, selected, dimmed, tooltipVisible, isometric, hasIsometric, detailed, showLabel, compact, onSelect, onInspect, onLeave }: {
+const EquipmentRectangle = memo(function EquipmentRectangle({ record, status, selected, dimmed, isometric, hasIsometric, detailed, showLabel, compact, onSelect, onInspect, onLeave }: {
   record: LayoutEquipmentRecord;
   status: LayoutStatus;
   selected: boolean;
   dimmed: boolean;
-  tooltipVisible: boolean;
   isometric: boolean;
   hasIsometric: boolean;
   detailed: boolean;
   showLabel: boolean;
   compact: boolean;
   onSelect: (record: LayoutEquipmentRecord) => void;
-  onInspect: (record: LayoutEquipmentRecord, element: SVGGElement) => void;
+  onInspect: (record: LayoutEquipmentRecord, element: SVGGElement, setInspected: (value: boolean) => void) => void;
   onLeave: (annotationId: string) => void;
 }) {
+  const [inspected, setInspected] = useState(false);
   const { x, y, width, height } = insetEquipmentRect(record.rect);
   const colors = LAYOUT_STATUS_COLORS[status];
   const parts = record.label.replace(/^IAD06-/i, "").split("-");
@@ -64,15 +66,15 @@ const EquipmentRectangle = memo(function EquipmentRectangle({ record, status, se
   return (
     <g role="button" tabIndex={0} aria-label={`${record.label}: ${LAYOUT_STATUS_LABELS[status]}`}
       aria-pressed={selected} data-annotation-id={record.annotation_id} data-equipment-key={record.equipment_key} data-fixed={record.fixed}
-      aria-describedby={tooltipVisible ? "layout-equipment-tooltip" : undefined}
-      onPointerEnter={(event) => onInspect(record, event.currentTarget)} onPointerLeave={() => onLeave(record.annotation_id)}
-      onFocus={(event) => onInspect(record, event.currentTarget)} onBlur={() => onLeave(record.annotation_id)}
+      aria-describedby={inspected ? "layout-equipment-tooltip" : undefined}
+      onPointerEnter={(event) => onInspect(record, event.currentTarget, setInspected)} onPointerLeave={() => onLeave(record.annotation_id)}
+      onFocus={(event) => onInspect(record, event.currentTarget, setInspected)} onBlur={() => onLeave(record.annotation_id)}
       onClick={() => onSelect(record)} onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(record); }
       }} className="cursor-pointer outline-none focus:drop-shadow-md" opacity={dimmed ? 0.2 : 1}>
       <title>{`${record.label} · ${LAYOUT_STATUS_LABELS[status]}${record.fixed ? " · Fixed across floors" : ""}`}</title>
       {hasIsometric ? <g data-equipment-view="isometric" style={isometric ? undefined : { display: "none" }}>
-        <IsometricEquipment record={record} status={status} selected={selected} detailed={detailed} showLabel={showLabel} compact={compact} />
+        <IsometricEquipment record={record} status={status} selected={selected} detailed={detailed || inspected} showLabel={showLabel || inspected} compact={compact} />
       </g> : null}
       {!isometric ? <g data-equipment-view="plan"><rect x={x} y={y} width={width} height={height} rx={Math.min(2, width / 4, height / 4)}
         fill={colors.fill} stroke={selected ? "#2563eb" : colors.stroke} strokeWidth={selected || status === "energized" ? 0.65 : 0.35} />
@@ -83,8 +85,9 @@ const EquipmentRectangle = memo(function EquipmentRectangle({ record, status, se
   );
 });
 
-const EquipmentLightning = memo(function EquipmentLightning({ record, status, dimmed, isometric }: { record: LayoutEquipmentRecord; status: LayoutStatus; dimmed: boolean; isometric: boolean }) {
-  if (status !== "energizeToday" && status !== "energized") return null;
+const EquipmentLightning = memo(function EquipmentLightning({ record, status, dimmed, isometric }: {
+  record: LayoutEquipmentRecord; status: "energizeToday" | "energized"; dimmed: boolean; isometric: boolean;
+}) {
   const { x, y, width } = insetEquipmentRect(record.rect);
   // One world-space size for both states and every 2.5D device footprint.
   const size = isometric ? 9 : Math.min(6, Math.max(3, width * 0.6));
@@ -96,38 +99,46 @@ const EquipmentLightning = memo(function EquipmentLightning({ record, status, di
   </g>;
 });
 
-/**
- * 2.5D wheel zoom previewed as an eased CSS transform on the (already composited) pan layer,
- * committed to the viewBox (one React render and one SVG re-raster) only when the wheel goes idle.
- */
-interface WheelZoomState {
-  /** Viewport the SVG DOM currently renders. */
+interface ZoomPreview {
+  kind: "wheel" | "pinch";
+  canvas: DOMRect;
   rendered: PowerPlanRect;
-  /** Viewport handed to React and not yet rendered. */
   pending: PowerPlanRect | null;
-  /** Gesture ends once `pending` renders. */
   finishing: boolean;
-  /** Viewport the gesture is heading to; the preview eases toward it. */
   target: PowerPlanRect;
-  /** Transform on screen now, and the one that shows `target` (both relative to `rendered`). */
-  shown: LayoutTransform;
-  to: LayoutTransform;
-  smooth: boolean;
+  shown: PowerPlanRect;
+  motion: { from: PowerPlanRect; progress: number; time: number; animation?: Animation } | null;
   frame: number | null;
-  lastFrame: number | null;
   idle: ReturnType<typeof setTimeout> | null;
 }
 
-/**
- * Exponential ease time constant (~95% of a notch in 3τ). Driven from rAF with inline styles on purpose:
- * a Web Animation per notch makes Chrome re-raster the layer at the animation's end scale.
- */
-const WHEEL_ZOOM_EASE_TAU_MS = 70;
-const WHEEL_ZOOM_IDLE_MS = 160;
-const IDENTITY_TRANSFORM: LayoutTransform = { x: 0, y: 0, scale: 1 };
+const ZOOM_STEP_MS = 64;
+const ZOOM_IDLE_MS = 48;
+const WHEEL_NOTCH_IDLE_MS = 128;
+const INITIAL_ZOOM_PROGRESS = 1 / 8;
+const PAN_OVERSCAN = 0.4;
+const DENSE_OVERSCAN = 0.24;
 
 function transformCss({ x, y, scale }: LayoutTransform): string {
   return `translate(${x}px, ${y}px) scale(${scale})`;
+}
+
+// CSS blends screen scale linearly. Recover the world camera from that same blend.
+function compositedZoomViewport(from: PowerPlanRect, to: PowerPlanRect, progress: number): PowerPlanRect {
+  if (progress <= 0) return from;
+  if (progress >= 1) return to;
+  const weight = progress * from.width / (to.width * (1 - progress) + from.width * progress);
+  return {
+    x: from.x + (to.x - from.x) * weight,
+    y: from.y + (to.y - from.y) * weight,
+    width: from.width + (to.width - from.width) * weight,
+    height: from.height + (to.height - from.height) * weight,
+  };
+}
+
+function previewCoversMap({ x, y, scale }: LayoutTransform, { width, height }: DOMRect, margin: number): boolean {
+  return x <= width * margin * scale && y <= height * margin * scale &&
+    x + width * (1 + margin) * scale >= width && y + height * (1 + margin) * scale >= height;
 }
 
 interface PanState {
@@ -138,6 +149,10 @@ interface PanState {
   x: number;
   y: number;
   viewport: PowerPlanRect;
+  canvas: DOMRect | undefined;
+  margin: number;
+  zoomTransform: LayoutTransform | null;
+  rebase: { viewport: PowerPlanRect; x: number; y: number } | null;
   moved: boolean;
   annotationId: string | null;
   cableId: string | null;
@@ -145,9 +160,20 @@ interface PanState {
   additive: boolean;
 }
 
+function draggedViewport(pan: PanState, canvas: DOMRect, x: number, y: number): PowerPlanRect {
+  const { viewport } = pan;
+  const scale = Math.max(Number.EPSILON, Math.min(canvas.width / viewport.width, canvas.height / viewport.height));
+  return { ...viewport, x: viewport.x - (x - pan.x) / scale, y: viewport.y - (y - pan.y) / scale };
+}
+
 function overlapsViewport(rect: PowerPlanRect, viewport: PowerPlanRect): boolean {
   return rect.x <= viewport.x + viewport.width && rect.x + rect.width >= viewport.x &&
     rect.y <= viewport.y + viewport.height && rect.y + rect.height >= viewport.y;
+}
+
+function fitsInViewport(rect: PowerPlanRect, viewport: PowerPlanRect): boolean {
+  return rect.x >= viewport.x && rect.y >= viewport.y && rect.x + rect.width <= viewport.x + viewport.width &&
+    rect.y + rect.height <= viewport.y + viewport.height;
 }
 
 /** Legend entry that doubles as a highlight toggle; the accent colour rings the active chip. */
@@ -192,23 +218,28 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
   const [searchOpen, setSearchOpen] = useState(false);
   const [activeSearchIndex, setActiveSearchIndex] = useState(0);
   const [viewport, setViewport, queueViewport, flushViewport] = useFrameState<PowerPlanRect | null>(null);
-  const [panCullViewport, setPanCullViewport] = useState<PowerPlanRect | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectionKeys, setSelectionKeys] = useState<Set<string>>(new Set());
   const [selectionBox, setSelectionBox] = useState<PowerPlanRect | null>(null);
-  const [inspection, setInspection] = useState<{ annotationId: string; left: number; top: number } | null>(null);
-  const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
+  const [mapSize, setMapSize] = useState<{ width: number; height: number } | null>(null);
   const mapRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const lightningRef = useRef<SVGSVGElement>(null);
+  const tooltipRef = useRef<LayoutEquipmentTooltipHandle>(null);
   const panLayerRef = useRef<HTMLDivElement>(null);
   const panRef = useRef<PanState | null>(null);
-  const panCullOffsetRef = useRef({ x: 0, y: 0 });
-  const wheelZoomRef = useRef<WheelZoomState | null>(null);
+  const zoomPreviewRef = useRef<ZoomPreview | null>(null);
   const boundsRef = useRef<PowerPlanRect | null>(null);
   const suppressClickRef = useRef(false);
+  const clearInspection = useCallback((annotationId?: string) => {
+    // The map can move out from under the pointer during a preview. Keep its current model until the vector update.
+    if (annotationId !== undefined && zoomPreviewRef.current) return;
+    tooltipRef.current?.clear(annotationId);
+  }, []);
 
   useEffect(() => {
     let active = true;
+    clearInspection();
     setLoading(true);
     void fetchJson<LayoutPlanManifest>("/data/layout_plan.json").then((result) => {
       if (!active) return;
@@ -221,14 +252,14 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
       setLoading(false);
     });
     return () => { active = false; };
-  }, [retry, refreshKey]);
+  }, [retry, refreshKey, clearInspection]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = mapRef.current;
     if (loading || !element) return;
     const update = () => {
       const { width, height } = element.getBoundingClientRect();
-      setMapSize((current) => current.width === width && current.height === height ? current : { width, height });
+      setMapSize((current) => current?.width === width && current.height === height ? current : { width, height });
     };
     update();
     if (typeof ResizeObserver === "undefined") return;
@@ -249,6 +280,7 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
       : placedLayoutCables(manifest?.cables ?? [], rows, regions), [manifest, rows, regions, combined, combinedScene, isometric, floorId]);
   const selectedConnection = selectedCableId ? connections.find(({ cable }) => cable.cable_id === selectedCableId) : undefined;
   const missingReportConnections = useMemo(() => connections.filter(({ cable }) => layoutCableMissingReport(cable)), [connections]);
+  const missingReportCables = useMemo(() => new Set(missingReportConnections.map(({ cable }) => cable)), [missingReportConnections]);
   const cableStateCounts = useMemo(() => connections.reduce<Record<LayoutCableTestState, number>>((counts, { cable }) => {
     counts[layoutCableTestState(cable)] += 1; return counts;
   }, { updated: 0, pending: 0, failed: 0, unconfirmed: 0 }), [connections]);
@@ -276,6 +308,7 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
   }, [manifest]);
   const statusOf = useCallback((row: LayoutEquipmentRecord) => layoutEquipmentStatus(row, overrides, energizations.records),
     [overrides, energizations.records]);
+  const rowStatuses = useMemo(() => new Map(rows.map((row) => [row, statusOf(row)])), [rows, statusOf]);
   const cableEndpointStatuses = useCallback(({ source, target }: Pick<PlacedLayoutCable, "source" | "target">) =>
     [statusOf(source), statusOf(target)] as const, [statusOf]);
   const manualCableRecord = useCallback((id: string) => cableIndex.eligibleIds.has(id)
@@ -304,11 +337,10 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
   }, [selectedConnection, selectedCable, combinedScene, manifest]);
   const selectedCableReports = useMemo(() => selectedCable
     ? getLayoutCableReportNames(selectedCable, netaReportManifest) : [], [selectedCable, netaReportManifest]);
-  const sortedRows = useMemo(() => [...rows].sort((a, b) =>
-    a.rect.x + a.rect.y + a.rect.width + a.rect.height - b.rect.x - b.rect.y - b.rect.width - b.rect.height), [rows]);
-  const projectedRows = useMemo(() => sortedRows.map((row) => ({
-    row, extent: projectedLayoutBounds(row.rect, layoutDeviceHeight(row) + 4),
-  })), [sortedRows]);
+  const projectedRows = useMemo(() => isometric ? [...rows].sort((a, b) =>
+    a.rect.x + a.rect.y + a.rect.width + a.rect.height - b.rect.x - b.rect.y - b.rect.width - b.rect.height)
+    .map((row) => ({ row, extent: projectedLayoutBounds(row.rect, layoutDeviceHeight(row) + 4) })) : [],
+  [rows, isometric]);
   const selectionRows = useMemo(() => isometric ? rows.map((row) => ({ ...row,
     rect: projectedLayoutBounds(insetEquipmentRect(row.rect), layoutDeviceHeight(row)),
   })) : rows, [rows, isometric]);
@@ -319,81 +351,111 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
     const allRecords = manifest.floors.flatMap((floor) => visibleLayoutEquipment(manifest, floor.floor_id));
     const allRegions = manifest.floors.flatMap((floor) => visibleLayoutRegions(manifest, floor.floor_id));
     const labels = layoutRoomLabels(allRegions);
-    const records = [...allRecords, ...allRegions, ...labels];
-    const cableBounds = manifest.floors.flatMap((floor) => {
-      const floorRegions = visibleLayoutRegions(manifest, floor.floor_id);
-      const floorConnections = combinedScene?.singleFloorConnections.get(floor.floor_id)
-        ?? placedLayoutCables(manifest.cables ?? [], isometricLayoutEquipment(visibleLayoutEquipment(manifest, floor.floor_id)), floorRegions);
+    const plan = layoutBounds([...allRecords, ...allRegions, ...labels]);
+    if (!combinedScene) return { plan, isometric: plan };
+    const cableBounds = [...combinedScene.singleFloorConnections.values()].flatMap((floorConnections) => {
       const lanes = layoutCableLanes(floorConnections);
       return floorConnections.map((connection, index) => ({ rect: layoutConnectionBounds(connection, lanes[index]) }));
     });
     const roomCallouts = allRegions.filter((region) => region.kind === "room").map(projectedLayoutRoomLabel);
-    const ground = { rect: projectedLayoutBounds(layoutFloorFootprint(manifest), -3) };
+    const ground = { rect: projectedLayoutBounds(combinedScene.floorFootprint, -3) };
     const isometricRecords = [...isometricLayoutEquipment(allRecords), ...allRegions, ...labels];
-    return { plan: layoutBounds(records), isometric: layoutBounds([...isometricRecords.map((record) => ({ rect: projectedLayoutBounds(record.rect, 32) })), ground, ...roomCallouts, ...cableBounds]) };
+    return { plan, isometric: layoutBounds([...isometricRecords.map((record) => ({ rect: projectedLayoutBounds(record.rect, 32) })), ground, ...roomCallouts, ...cableBounds]) };
   }, [manifest, combinedScene]);
   const fullBounds = combined && combinedScene ? combinedScene.bounds : isometric ? allBounds.isometric : allBounds.plan;
   const bounds = viewport ?? fullBounds;
+  const denseScene = isometric && rows.length + cableGeometry.length >= 4000;
+  function drawOverscan(view: PowerPlanRect) {
+    return denseScene && view.width < fullBounds.width * 0.82 ? DENSE_OVERSCAN : PAN_OVERSCAN;
+  }
   const pinch = usePinchZoom({
-    sceneKey: `${floorId}/${combined}/${isometric}/${refreshKey}/${mapSize.width}/${mapSize.height}`,
+    sceneKey: `${floorId}/${combined}/${isometric}/${refreshKey}/${mapSize?.width}/${mapSize?.height}`,
     getBounds: canvasRect,
     begin: () => {
-      const pan = panRef.current, canvas = canvasRect();
-      let view = bounds;
-      if (pan?.mode === "pan" && pan.moved && canvas?.width && canvas.height) {
-        const scale = Math.min(canvas.width / pan.viewport.width, canvas.height / pan.viewport.height);
-        view = { ...pan.viewport, x: pan.viewport.x - (pan.latestX - pan.x) / scale,
-          y: pan.viewport.y - (pan.latestY - pan.y) / scale };
+      const pan = panRef.current;
+      const view = pan?.mode === "pan" && pan.moved && pan.canvas
+        ? draggedViewport(pan, pan.canvas, pan.latestX, pan.latestY) : pan?.viewport ?? bounds;
+      panRef.current = null; setSelectionBox(null); clearInspection();
+      const canvas = isometric ? canvasRect() : undefined;
+      if (canvas?.width && canvas.height) {
+        const preview = beginZoomPreview("pinch", canvas, bounds);
+        preview.pending = pan?.rebase?.viewport ?? null;
+        updateZoomPreview(preview, view);
+      } else {
+        markGesture(false);
+        setViewport(view);
       }
-      panRef.current = null; setSelectionBox(null); setInspection(null); setPanCullViewport(null);
-      setViewport(view);
       return view;
     },
     zoom: (view, factor) => zoomLayoutViewport(view, fullBounds, factor),
-    change: queueViewport,
-    finish: flushViewport,
+    change: (view) => {
+      const preview = zoomPreviewRef.current;
+      if (preview?.kind === "pinch") updateZoomPreview(preview, view);
+      else queueViewport(view);
+    },
+    finish: () => {
+      const preview = zoomPreviewRef.current;
+      if (preview?.kind === "pinch") commitZoomPreview(preview, true);
+      else flushViewport();
+    },
   });
-  const overscan = 0.4;
-  const cullCenter = panCullViewport ?? bounds;
-  const renderBounds = { x: cullCenter.x - cullCenter.width * overscan, y: cullCenter.y - cullCenter.height * overscan,
-    width: cullCenter.width * (1 + overscan * 2), height: cullCenter.height * (1 + overscan * 2) };
-  const svgBounds = isometric ? { x: bounds.x - bounds.width * overscan, y: bounds.y - bounds.height * overscan,
-    width: bounds.width * (1 + overscan * 2), height: bounds.height * (1 + overscan * 2) } : bounds;
-  const drawnRows = isometric ? projectedRows.filter(({ extent }) => overlapsViewport(extent, renderBounds)).map(({ row }) => row) : rows;
-  const drawnCables = isometric ? cableGeometry.filter(({ connection, extent }) =>
-    (cableStateFilter !== "energized" || energizedCableIds.has(connection.cable.cable_id)) && overlapsViewport(extent, renderBounds)) : [];
-  const pixelsPerUnit = mapSize.width && mapSize.height
+  const overscan = drawOverscan(bounds);
+  const svgBounds = useMemo(() => ({ x: bounds.x - bounds.width * overscan, y: bounds.y - bounds.height * overscan,
+    width: bounds.width * (1 + overscan * 2), height: bounds.height * (1 + overscan * 2) }), [bounds, overscan]);
+  const surfaceStyle = useMemo(() => ({ left: `${-overscan * 100}%`, top: `${-overscan * 100}%`,
+    width: `${(1 + overscan * 2) * 100}%`, height: `${(1 + overscan * 2) * 100}%` }), [overscan]);
+  const pixelsPerUnit = mapSize?.width && mapSize.height
     ? Math.min(mapSize.width / bounds.width, mapSize.height / bounds.height)
     : Number.POSITIVE_INFINITY;
+  const measured = mapSize !== null;
+  const drawnRows = useMemo(() => {
+    if (!measured) return [];
+    return isometric ? projectedRows.filter(({ extent }) => overlapsViewport(extent, svgBounds)).map(({ row }) => row) : rows;
+  }, [isometric, measured, projectedRows, svgBounds, rows]);
+  const cablePaintBounds = useMemo(() => {
+    // Account for the SVG's letterboxing and its fixed-pixel strokes, hit areas and report icons.
+    const width = Math.max(svgBounds.width, (mapSize?.width ?? 0) * (1 + overscan * 2) / pixelsPerUnit);
+    const height = Math.max(svgBounds.height, (mapSize?.height ?? 0) * (1 + overscan * 2) / pixelsPerUnit);
+    const padding = 20 / pixelsPerUnit;
+    return { x: svgBounds.x + (svgBounds.width - width) / 2 - padding, y: svgBounds.y + (svgBounds.height - height) / 2 - padding,
+      width: width + 2 * padding, height: height + 2 * padding };
+  }, [svgBounds, mapSize, overscan, pixelsPerUnit]);
+  const drawnCables = useMemo(() => isometric && measured && showCables ? cableGeometry.filter(({ connection, extent, paintSpans, markerPoint }) =>
+    (cableStateFilter !== "energized" || energizedCableIds.has(connection.cable.cable_id)) && overlapsViewport(extent, svgBounds) &&
+    (fitsInViewport(extent, cablePaintBounds) ||
+      layoutCablePaintsInViewport(paintSpans, cablePaintBounds, missingReportCables.has(connection.cable) ? markerPoint : undefined))) : [],
+  [isometric, measured, showCables, cableGeometry, cableStateFilter, energizedCableIds, svgBounds, cablePaintBounds, missingReportCables]);
   const detailThreshold = drawnRows.length > 400 ? Number.POSITIVE_INFINITY : 24;
   const compact = drawnRows.length > 400;
   useLayoutEffect(() => { boundsRef.current = bounds; });
   useLayoutEffect(() => {
-    const zoom = wheelZoomRef.current;
-    if (zoom) {
-      const canvas = canvasRect();
-      if (zoom.pending && viewport === zoom.pending && !zoom.finishing && canvas?.width && canvas.height) {
-        // The new viewBox is in the DOM in this same commit: re-express the preview relative to it.
-        const previous = zoom.rendered;
-        zoom.rendered = zoom.pending; zoom.pending = null;
-        zoom.shown = rebaseLayoutTransform(zoom.shown, layoutViewportTransform(previous, zoom.rendered, canvas));
-        zoom.to = layoutViewportTransform(zoom.rendered, zoom.target, canvas);
-        writeWheelTransform(zoom);
-        scheduleWheelFrame(zoom);
+    const preview = zoomPreviewRef.current;
+    if (preview) {
+      if (preview.pending && viewport === preview.pending) {
+        preview.rendered = preview.pending;
+        preview.pending = null;
+        if (preview.finishing && preview.target === viewport && preview.shown === viewport) resetZoomPreview();
+        else writeZoomPreview(preview);
         return;
       }
-      // Either the final commit rendered, or another viewport change (buttons, search, reset) supersedes the gesture.
-      stopWheelZoom(zoom);
-      wheelZoomRef.current = null;
-      resetWheelLayer();
+      resetZoomPreview();
     }
-    if (!panRef.current && panLayerRef.current) {
-      panLayerRef.current.style.transform = "";
-      panLayerRef.current.style.willChange = "";
+    const pan = panRef.current;
+    const layer = panLayerRef.current;
+    if (!layer) return;
+    if (!pan) layer.style.transform = "";
+    else if (pan.rebase && viewport === pan.rebase.viewport) {
+      // Reposition the overscanned SVG once the pointer reaches its margin.
+      // Applying both changes in the same commit keeps the drawing under the pointer.
+      pan.viewport = pan.rebase.viewport; pan.x = pan.rebase.x; pan.y = pan.rebase.y;
+      pan.rebase = null;
+      pan.zoomTransform = null;
+      pan.margin = drawOverscan(pan.viewport) - 0.05;
+      layer.style.transform = `translate(${pan.latestX - pan.x}px, ${pan.latestY - pan.y}px)`;
     }
   }, [viewport]);
   const zoom = fullBounds.width / bounds.width;
-  const selected = selectionMode ? undefined : rows.find((row) => row.annotation_id === selectedId && selectionKeys.has(row.equipment_key))
+  const selected = selectionMode || !selectionKeys.size ? undefined : rows.find((row) => row.annotation_id === selectedId && selectionKeys.has(row.equipment_key))
     ?? rows.find((row) => selectionKeys.has(row.equipment_key));
   const selectedEquipmentReports = useMemo(() => getNetaReportNames(selected?.neta_test_report), [selected]);
   const unplacedEquipmentReports = getNetaReportNames(unplacedEquipment?.neta_test_report);
@@ -416,7 +478,6 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
     : isometric && selectedCable ? !cableEndpointKeys.includes(row.equipment_key)
     : selectionKeys.size ? !connectedKeys.has(row.equipment_key)
     : !!query && !row.equipment_key.includes(query);
-  const inspected = rows.find((row) => row.annotation_id === inspection?.annotationId);
   const query = search.trim().toUpperCase().replace(/^IAD06-/, "");
   const selectedCableStatuses = selectedCableEndpoints && cableEndpointStatuses(selectedCableEndpoints);
   const selectedCableManual = selectedCable && manualCableRecord(selectedCable.cable_id);
@@ -436,7 +497,10 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
     counts[item.reason] = (counts[item.reason] ?? 0) + 1; return counts;
   }, {}), [manifest]);
 
-  const searchEntries = useMemo(() => manifest ? buildLayoutSearchEntries(manifest, equipment, combined ? ALL_LAYOUT_FLOORS : floorId) : [], [manifest, equipment, floorId, combined]);
+  const hasSearch = Boolean(query);
+  const searchEntries = useMemo(() => manifest && hasSearch
+    ? buildLayoutSearchEntries(manifest, equipment, combined ? ALL_LAYOUT_FLOORS : floorId) : [],
+  [manifest, equipment, floorId, combined, hasSearch]);
   const suggestions = useMemo(() => searchLayoutEntries(searchEntries, search), [searchEntries, search]);
 
   function canvasRect(): DOMRect | undefined {
@@ -444,80 +508,199 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
     return map?.width && map.height ? map : svgRef.current?.getBoundingClientRect();
   }
 
-  function writeWheelTransform(zoom: WheelZoomState) {
-    if (panLayerRef.current) panLayerRef.current.style.transform = transformCss(zoom.shown);
-  }
-
-  function scheduleWheelFrame(zoom: WheelZoomState) {
-    if (zoom.frame === null) zoom.frame = requestAnimationFrame((now) => stepWheelFrame(zoom, now));
-  }
-
-  function stepWheelFrame(zoom: WheelZoomState, now: number) {
-    zoom.frame = null;
-    if (wheelZoomRef.current !== zoom) return;
-    const dt = zoom.lastFrame === null ? 16 : Math.min(64, now - zoom.lastFrame);
-    let next = interpolateLayoutTransform(zoom.shown, zoom.to, zoom.smooth ? 1 - Math.exp(-dt / WHEEL_ZOOM_EASE_TAU_MS) : 1);
-    const settled = Math.abs(next.scale - zoom.to.scale) <= zoom.to.scale * 1e-4
-      && Math.abs(next.x - zoom.to.x) < 0.25 && Math.abs(next.y - zoom.to.y) < 0.25;
-    if (settled) next = zoom.to;
-    zoom.shown = next;
-    writeWheelTransform(zoom);
-    if (settled) zoom.lastFrame = null;
-    else { zoom.lastFrame = now; scheduleWheelFrame(zoom); }
-  }
-
-  function stopWheelZoom(zoom: WheelZoomState) {
-    if (zoom.frame !== null) cancelAnimationFrame(zoom.frame);
-    if (zoom.idle !== null) clearTimeout(zoom.idle);
-    zoom.frame = null; zoom.lastFrame = null; zoom.idle = null;
-  }
-
   function markGesture(active: boolean) {
     const map = mapRef.current;
     if (!map) return;
     if (active) map.dataset.layoutGesture = "true"; else delete map.dataset.layoutGesture;
+    lightningRef.current?.toggleAttribute("data-layout-lightning-paused", active);
   }
 
-  function resetWheelLayer() {
+  function resetZoomPreview() {
+    const preview = zoomPreviewRef.current;
+    if (preview) {
+      stopZoomMotion(preview);
+      clearInspection();
+    }
+    zoomPreviewRef.current = null;
     markGesture(false);
     if (!panLayerRef.current) return;
     panLayerRef.current.style.transform = "";
-    panLayerRef.current.style.willChange = "";
   }
 
-  /** Ends a wheel gesture synchronously (e.g. before a pan) and returns the viewport it reached. */
+  function beginZoomPreview(kind: ZoomPreview["kind"], canvas: DOMRect, rendered: PowerPlanRect): ZoomPreview {
+    const preview: ZoomPreview = { kind, canvas, rendered, target: rendered, shown: rendered,
+      pending: null, finishing: false, motion: null, frame: null, idle: null };
+    zoomPreviewRef.current = preview;
+    markGesture(true);
+    return preview;
+  }
+
+  function writeZoomPreview(preview: ZoomPreview): LayoutTransform {
+    const transform = layoutViewportTransform(preview.rendered, preview.shown, preview.canvas);
+    const layer = panLayerRef.current;
+    if (layer) layer.style.transform = preview.rendered === preview.shown ? "" : transformCss(transform);
+    return transform;
+  }
+
+  function commitZoomPreview(preview: ZoomPreview, finishing: boolean) {
+    preview.finishing = finishing;
+    if (preview.target === preview.rendered) {
+      if (preview.pending) {
+        preview.pending = null;
+        setViewport(preview.rendered);
+      }
+      if (finishing) resetZoomPreview();
+    } else if (preview.target !== preview.pending) {
+      preview.pending = preview.target;
+      setViewport(preview.target);
+    }
+  }
+
+  function updateZoomPreview(preview: ZoomPreview, target: PowerPlanRect) {
+    preview.finishing = false;
+    preview.target = target;
+    preview.shown = target;
+    drawZoomPreview(preview);
+  }
+
+  function drawZoomPreview(preview: ZoomPreview) {
+    const transform = writeZoomPreview(preview);
+    // A fast zoom-out or a moving pinch can expose space outside the cached drawing.
+    if (!preview.pending && !previewCoversMap(transform, preview.canvas, drawOverscan(preview.rendered) - 0.05)) commitZoomPreview(preview, false);
+  }
+
+  function stopZoomMotion(preview: ZoomPreview) {
+    preview.motion?.animation?.cancel();
+    if (preview.frame !== null) cancelAnimationFrame(preview.frame);
+    if (preview.idle !== null) clearTimeout(preview.idle);
+  }
+
+  function sampleCompositedZoom(preview: ZoomPreview) {
+    const motion = preview.motion;
+    const animation = motion?.animation;
+    if (!motion || !animation) return;
+    preview.shown = compositedZoomViewport(motion.from, preview.target, animation.effect?.getComputedTiming().progress ?? 0);
+    preview.motion = null;
+    writeZoomPreview(preview);
+    animation.cancel();
+  }
+
+  function startCompositedZoom(preview: ZoomPreview): boolean {
+    const layer = panLayerRef.current;
+    if (!layer?.animate || preview.pending) return false;
+    const { rendered, shown, target, canvas } = preview;
+    const margin = drawOverscan(rendered) - 0.05;
+    const from = layoutViewportTransform(rendered, shown, canvas);
+    const to = layoutViewportTransform(rendered, target, canvas);
+    if (!previewCoversMap(from, canvas, margin) || !previewCoversMap(to, canvas, margin)) return false;
+    if (preview.frame !== null) cancelAnimationFrame(preview.frame);
+    preview.frame = null;
+    const animation = layer.animate([{ transform: transformCss(from) }, { transform: transformCss(to) }],
+      { duration: ZOOM_STEP_MS, fill: "both" });
+    preview.motion = { from: shown, progress: 0, time: performance.now(), animation };
+    animation.onfinish = () => {
+      if (zoomPreviewRef.current !== preview || preview.motion?.animation !== animation) return;
+      preview.shown = target;
+      preview.motion = null;
+      writeZoomPreview(preview);
+      animation.cancel();
+      if (preview.idle === null) scheduleZoomFrame(preview);
+    };
+    return true;
+  }
+
+  function scheduleZoomFrame(preview: ZoomPreview) {
+    if (preview.frame === null) preview.frame = requestAnimationFrame((now) => stepZoomFrame(preview, now));
+  }
+
+  function stepZoomFrame(preview: ZoomPreview, now: number) {
+    preview.frame = null;
+    if (zoomPreviewRef.current !== preview) return;
+    const motion = preview.motion;
+    if (!motion) {
+      if (preview.idle === null) commitZoomPreview(preview, true);
+      return;
+    }
+    // A slow frame can lengthen the short transition, while preserving its intermediate scales.
+    motion.progress = Math.min(1, motion.progress + Math.min(1 / 3, Math.max(1, now - motion.time) / ZOOM_STEP_MS));
+    motion.time = now;
+    preview.shown = interpolateLayoutViewport(motion.from, preview.target, motion.progress);
+    drawZoomPreview(preview);
+    if (motion.progress >= 1) preview.motion = null;
+    if (preview.motion || preview.idle === null) scheduleZoomFrame(preview);
+  }
+
   function settleWheelZoom(): PowerPlanRect | null {
-    const zoom = wheelZoomRef.current;
-    if (!zoom) return null;
-    stopWheelZoom(zoom);
-    wheelZoomRef.current = null;
-    resetWheelLayer();
-    setViewport(zoom.target);
-    return zoom.target;
+    const preview = zoomPreviewRef.current;
+    if (preview?.kind !== "wheel") return null;
+    sampleCompositedZoom(preview);
+    resetZoomPreview();
+    setViewport(preview.shown);
+    return preview.shown;
+  }
+
+  function applyWheelZoom(factor: number, canvas: DOMRect, cursor?: Pick<WheelEvent, "clientX" | "clientY">) {
+    let preview = zoomPreviewRef.current;
+    if (preview?.kind === "pinch") return;
+    const startsGesture = !preview;
+    const view = preview?.target ?? boundsRef.current ?? fullBounds;
+    const anchor = cursor && layoutCanvasPoint(view, canvas, cursor.clientX, cursor.clientY);
+    const target = zoomLayoutViewport(view, fullBounds, factor, anchor);
+    if (target.width === view.width) return;
+    if (!preview) {
+      preview = beginZoomPreview("wheel", canvas, view);
+    }
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const coarse = Math.abs(Math.log(factor)) >= 0.035;
+    const interpolate = !reduceMotion && (coarse || preview.motion);
+    sampleCompositedZoom(preview);
+    if (interpolate) {
+      preview.finishing = false;
+      preview.target = target;
+      const progress = startsGesture ? INITIAL_ZOOM_PROGRESS : 0;
+      const from = preview.shown;
+      if (startsGesture) {
+        preview.shown = interpolateLayoutViewport(from, target, progress);
+        drawZoomPreview(preview);
+      }
+      if (!startCompositedZoom(preview)) {
+        preview.motion = { from, progress, time: preview.motion?.time ?? performance.now() };
+        scheduleZoomFrame(preview);
+      }
+    } else {
+      preview.motion = null;
+      updateZoomPreview(preview, target);
+    }
+    if (preview.idle !== null) clearTimeout(preview.idle);
+    const activePreview = preview;
+    preview.idle = setTimeout(() => {
+      if (zoomPreviewRef.current !== activePreview) return;
+      activePreview.idle = null;
+      if (!activePreview.motion) commitZoomPreview(activePreview, true);
+    }, cursor && coarse ? WHEEL_NOTCH_IDLE_MS : ZOOM_IDLE_MS);
+  }
+
+  function zoomByButton(factor: number) {
+    const canvas = zoomPreviewRef.current?.canvas ?? canvasRect();
+    if (isometric && canvas?.width && canvas.height) applyWheelZoom(factor, canvas);
+    else {
+      clearInspection();
+      setViewport(zoomLayoutViewport(bounds, fullBounds, factor));
+    }
   }
 
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg || loading) return;
-    function commit(zoom: WheelZoomState) {
-      zoom.pending = zoom.target; zoom.finishing = true;
-      setViewport(zoom.target);
-    }
-    function armIdle(zoom: WheelZoomState) {
-      if (zoom.idle !== null) clearTimeout(zoom.idle);
-      zoom.idle = setTimeout(() => {
-        zoom.idle = null;
-        if (wheelZoomRef.current !== zoom) return;
-        if (zoom.frame !== null) armIdle(zoom); else commit(zoom);
-      }, WHEEL_ZOOM_IDLE_MS);
-    }
     function handleWheel(event: WheelEvent) {
       event.preventDefault();
-      if (!event.deltaY || panRef.current) return;
-      setInspection(null);
-      const canvas = canvasRect() ?? svg!.getBoundingClientRect();
+      const preview = zoomPreviewRef.current;
+      if (!event.deltaY || panRef.current || preview?.kind === "pinch") return;
+      const canvas = preview?.canvas ?? canvasRect() ?? svg!.getBoundingClientRect();
+      if (!canvas.width || !canvas.height) return;
       const factor = wheelZoomFactor(event, canvas.height);
       if (!isometric) {
+        clearInspection();
         queueViewport((current) => {
           const view = current ?? fullBounds;
           return zoomLayoutViewport(view, fullBounds, factor,
@@ -525,31 +708,14 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
         });
         return;
       }
-      let zoom = wheelZoomRef.current;
-      if (!zoom) {
-        const rendered = boundsRef.current ?? fullBounds;
-        zoom = { rendered, pending: null, finishing: false, target: rendered, shown: IDENTITY_TRANSFORM, to: IDENTITY_TRANSFORM,
-          smooth: false, frame: null, lastFrame: null, idle: null };
-        wheelZoomRef.current = zoom;
-        markGesture(true);
-      }
-      zoom.finishing = false;
-      // Same accumulation as a committed zoom, so the end state does not depend on frame timing.
-      zoom.target = zoomLayoutViewport(zoom.target, fullBounds, factor,
-        layoutCanvasPoint(zoom.target, canvas, event.clientX, event.clientY));
-      // Trackpads stream small deltas; a long ease would only add latency.
-      zoom.smooth = !(event.deltaMode === 0 && Math.abs(event.deltaY) < 40);
-      zoom.to = layoutViewportTransform(zoom.rendered, zoom.target, canvas);
-      scheduleWheelFrame(zoom);
-      armIdle(zoom);
+      applyWheelZoom(factor, canvas, event);
     }
     svg.addEventListener("wheel", handleWheel, { passive: false });
     return () => {
       svg.removeEventListener("wheel", handleWheel);
-      const zoom = wheelZoomRef.current;
-      if (zoom) { stopWheelZoom(zoom); wheelZoomRef.current = null; resetWheelLayer(); }
+      if (zoomPreviewRef.current) resetZoomPreview();
     };
-  }, [fullBounds, loading, queueViewport, setViewport, isometric]);
+  }, [fullBounds, loading, queueViewport, setViewport, isometric, clearInspection, mapSize, denseScene]);
 
   function saveOverrides(next: Record<string, LayoutStatus>) {
     setOverrides(next);
@@ -562,7 +728,7 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
 
   function focusDevice(record: LayoutEquipmentRecord) {
     setUnplacedEquipment(null);
-    setInspection(null);
+    clearInspection();
     setSelectedId(record.annotation_id);
     setSelectedCableId(null);
     setViewport(layoutBounds([{ rect: isometric ? projectedLayoutBounds(record.rect, layoutDeviceHeight(record) + 25) : record.rect }]));
@@ -577,7 +743,7 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
     } else if (suggestion.floorId && !combined) setFloorId(suggestion.floorId);
     setSearch(suggestion.label);
     setSearchOpen(false);
-    setInspection(null);
+    clearInspection();
     setUnplacedEquipment(null);
     setSelectedId(null);
     setSelectedCableId(null);
@@ -595,31 +761,37 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
 
   function handlePointerDown(event: ReactPointerEvent<SVGSVGElement>) {
     if (event.button !== 0 && event.button !== 1) return;
-    const settled = settleWheelZoom();
-    if (pinch.down(event)) return;
     const mode = selectionMode && event.button === 0 ? "select" : "pan";
+    const preview = zoomPreviewRef.current;
+    // A pan can continue from the already visible wheel preview without redrawing first.
+    const wheel = mode === "pan" && preview?.kind === "wheel" && !preview.pending ? preview : null;
+    if (wheel) sampleCompositedZoom(wheel);
+    const view = wheel?.shown ?? settleWheelZoom() ?? bounds;
+    if (pinch.down(event)) return;
+    if (wheel) {
+      stopZoomMotion(wheel);
+      zoomPreviewRef.current = null;
+    }
     event.preventDefault();
-    setInspection(null);
+    clearInspection();
     event.currentTarget.focus?.({ preventScroll: true });
     suppressClickRef.current = false;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     panRef.current = {
-      pointerId: event.pointerId, button: event.button, x: event.clientX, y: event.clientY, viewport: settled ?? bounds, moved: false,
+      pointerId: event.pointerId, button: event.button, x: event.clientX, y: event.clientY, viewport: view, moved: false,
+      canvas: wheel?.canvas ?? canvasRect(), rebase: null, margin: drawOverscan(wheel?.rendered ?? view) - 0.05,
+      zoomTransform: wheel && wheel.rendered !== wheel.shown ? layoutViewportTransform(wheel.rendered, wheel.shown, wheel.canvas) : null,
       annotationId: (event.target as Element).closest("[data-annotation-id][role=button]")?.getAttribute("data-annotation-id") ?? null,
       cableId: (event.target as Element).closest("[data-cable-id][role=button]")?.getAttribute("data-cable-id") ?? null,
       mode, additive: event.shiftKey, latestX: event.clientX, latestY: event.clientY,
     };
-    panCullOffsetRef.current = { x: 0, y: 0 };
-    if (isometric && mode === "pan" && panLayerRef.current) {
-      panLayerRef.current.style.willChange = "transform";
-      markGesture(true);
-    }
+    if (mode === "pan") markGesture(true);
   }
 
   function handlePointerMove(event: ReactPointerEvent<SVGSVGElement>) {
     if (pinch.move(event)) return;
     const pan = panRef.current;
-    const canvas = canvasRect();
+    const canvas = pan?.canvas;
     if (!pan || pan.pointerId !== event.pointerId || !canvas) return;
     pan.latestX = event.clientX; pan.latestY = event.clientY;
     if (!pan.moved && Math.hypot(event.clientX - pan.x, event.clientY - pan.y) < 4) return;
@@ -631,19 +803,15 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
       ));
       return;
     }
-    if (isometric && panLayerRef.current) {
-      const dx = event.clientX - pan.x, dy = event.clientY - pan.y;
-      panLayerRef.current.style.transform = `translate(${dx}px, ${dy}px)`;
-      if (Math.abs(dx - panCullOffsetRef.current.x) > canvas.width * (overscan - 0.05) ||
-        Math.abs(dy - panCullOffsetRef.current.y) > canvas.height * (overscan - 0.05)) {
-        const scale = Math.max(Number.EPSILON, Math.min(canvas.width / pan.viewport.width, canvas.height / pan.viewport.height));
-        setPanCullViewport({ ...pan.viewport, x: pan.viewport.x - dx / scale, y: pan.viewport.y - dy / scale });
-        panCullOffsetRef.current = { x: dx, y: dy };
-      }
-      return;
+    const dx = event.clientX - pan.x, dy = event.clientY - pan.y;
+    const transform = pan.zoomTransform
+      ? { x: pan.zoomTransform.x + dx, y: pan.zoomTransform.y + dy, scale: pan.zoomTransform.scale } : null;
+    if (panLayerRef.current) panLayerRef.current.style.transform = transform ? transformCss(transform) : `translate(${dx}px, ${dy}px)`;
+    if (!pan.rebase && (transform ? !previewCoversMap(transform, canvas, pan.margin)
+      : Math.abs(dx) > canvas.width * pan.margin || Math.abs(dy) > canvas.height * pan.margin)) {
+      pan.rebase = { x: event.clientX, y: event.clientY, viewport: draggedViewport(pan, canvas, event.clientX, event.clientY) };
+      setViewport(pan.rebase.viewport);
     }
-    const scale = Math.max(Number.EPSILON, Math.min(canvas.width / pan.viewport.width, canvas.height / pan.viewport.height));
-    queueViewport({ ...pan.viewport, x: pan.viewport.x - (event.clientX - pan.x) / scale, y: pan.viewport.y - (event.clientY - pan.y) / scale });
   }
 
   function endPan(event: ReactPointerEvent<SVGSVGElement>, cancelled = false) {
@@ -651,20 +819,16 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
     const pan = panRef.current;
     if (!pan || pan.pointerId !== event.pointerId) return;
     markGesture(false);
-    if (isometric && pan.mode === "pan" && pan.moved) {
-      const canvas = canvasRect() ?? event.currentTarget.getBoundingClientRect();
-      const scale = Math.max(Number.EPSILON, Math.min(canvas.width / pan.viewport.width, canvas.height / pan.viewport.height));
-      setViewport({ ...pan.viewport, x: pan.viewport.x - (event.clientX - pan.x) / scale,
-        y: pan.viewport.y - (event.clientY - pan.y) / scale });
-    } else flushViewport();
+    if (pan.mode === "pan" && pan.moved && pan.canvas) {
+      setViewport(draggedViewport(pan, pan.canvas, cancelled ? pan.latestX : event.clientX, cancelled ? pan.latestY : event.clientY));
+    } else if (pan.zoomTransform) setViewport(pan.viewport);
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     panRef.current = null;
-    setPanCullViewport(null);
     suppressClickRef.current = pan.moved || cancelled || pan.mode === "select";
     setSelectionBox(null);
     if (cancelled) return;
     if (pan.mode === "select") {
-      const canvas = canvasRect() ?? event.currentTarget.getBoundingClientRect();
+      const canvas = pan.canvas ?? event.currentTarget.getBoundingClientRect();
       if (pan.moved) {
         const found = equipmentInLayoutSelection(selectionRows, layoutSelectionRect(
           layoutCanvasPoint(pan.viewport, canvas, pan.x, pan.y),
@@ -704,10 +868,6 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
     setSelectedCableId(cableId); setSelectedId(null); setUnplacedEquipment(null);
     setSelectionKeys(new Set()); setSearch(""); setSearchOpen(false);
   }, []);
-  const leaveDevice = useCallback((annotationId: string) => {
-    setInspection((current) => current?.annotationId === annotationId ? null : current);
-  }, []);
-
   function cancelSelectionGesture() {
     const pan = panRef.current;
     if (pan?.mode === "select") {
@@ -718,26 +878,25 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
     } else setSelectionKeys(new Set());
   }
 
-  const inspectDevice = useCallback((record: LayoutEquipmentRecord, element: SVGGElement) => {
-    const map = mapRef.current?.getBoundingClientRect();
+  const inspectDevice = useCallback((record: LayoutEquipmentRecord, element: SVGGElement, setInspected: (value: boolean) => void) => {
     // Content sliding under a still cursor during a gesture must not re-render the whole page per device.
-    if (!map || panRef.current || wheelZoomRef.current) return;
+    if (panRef.current || zoomPreviewRef.current) return;
+    const map = mapRef.current?.getBoundingClientRect();
+    if (!map) return;
     const device = element.getBoundingClientRect();
     const left = Math.max(12, Math.min(device.right - map.left + 12, map.width - 300));
     const preferredTop = device.top - map.top - 124;
     const top = Math.max(12, Math.min(preferredTop >= 12 ? preferredTop : device.bottom - map.top + 12, map.height - 152));
-    setInspection({ annotationId: record.annotation_id, left, top });
+    tooltipRef.current?.show({ record, left, top, setInspected });
   }, []);
 
   function switchView(next: boolean) {
     if (next) setHasIsometric(true);
     const nextKeys = next && combinedFloors ? null : new Set((manifest ? visibleLayoutEquipment(manifest, floorId) : []).map((row) => row.equipment_key));
     setSelectionKeys((current) => selectionMode ? new Set() : new Set([...current].filter((key) => !nextKeys || nextKeys.has(key))));
-    setIsometric(next); clearHighlights(); setViewport(null); setInspection(null); setSelectionBox(null);
+    setIsometric(next); clearHighlights(); setViewport(null); clearInspection(); setSelectionBox(null);
     panRef.current = null;
-    setPanCullViewport(null);
-    if (panLayerRef.current) { panLayerRef.current.style.transform = ""; panLayerRef.current.style.willChange = ""; }
-    markGesture(false);
+    resetZoomPreview();
     try { localStorage.setItem(LAYOUT_VIEW_KEY, next ? "isometric" : "plan"); } catch { /* View works without persistence. */ }
   }
 
@@ -761,17 +920,18 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
 
   function clearFocus() {
     clearHighlights();
-    setSelectedId(null); setSelectedCableId(null); setUnplacedEquipment(null); setInspection(null); setSearch(""); setSearchOpen(false);
+    setSelectedId(null); setSelectedCableId(null); setUnplacedEquipment(null); clearInspection(); setSearch(""); setSearchOpen(false);
     setSelectionKeys(new Set());
   }
 
   function restoreGlobalView() {
-    clearFocus(); setViewport(null); setSelectionMode(false); setSelectionBox(null);
+    resetZoomPreview();
     panRef.current = null;
+    clearFocus(); setViewport(null); setSelectionMode(false); setSelectionBox(null);
   }
 
   function focusCable(cableId: string) {
-    setSelectedCableId(cableId); setInspection(null); setSelectionMode(false); setSearch(""); setSearchOpen(false);
+    setSelectedCableId(cableId); clearInspection(); setSelectionMode(false); setSearch(""); setSearchOpen(false);
     const connection = connections.find((item) => item.cable.cable_id === cableId);
     if (connection) setViewport(isometric ? layoutBounds([{ rect: cableGeometry.find(({ connection: item }) => item.cable.cable_id === cableId)?.extent
       ?? layoutConnectionBounds(connection) }])
@@ -797,6 +957,7 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
   const groundPlates = combined && combinedScene ? combinedScene.groups.flatMap((group, index) => group.groundRect
     ? [{ id: group.id, rect: group.groundRect, raised: index > 0 }] : [])
     : combinedScene ? [{ id: floorId, rect: combinedScene.floorFootprint, raised: floorId !== manifest.floors[0].floor_id }] : [];
+  const cableMarkerSize = Number.isFinite(pixelsPerUnit) && pixelsPerUnit > 0 ? 15 / pixelsPerUnit : 7;
   const renderCable = ({ connection, path, markerPoint, route, zone }: (typeof cableGeometry)[number]) => {
     const cable = connection.cable;
     const active = isCableHighlighted(cable);
@@ -804,7 +965,7 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
       ![cable.cable_id, cable.source_equipment_key ?? "", cable.target_equipment_key ?? ""].some((key) => key.toUpperCase().includes(query)));
     return <LayoutCable key={cable.cable_id} cable={cable} energized={energizedCableIds.has(cable.cable_id)}
       path={path} route={route} zone={zone} selected={selectedCableId === cable.cable_id}
-      markerPoint={markerPoint} markerSize={Number.isFinite(pixelsPerUnit) && pixelsPerUnit > 0 ? 15 / pixelsPerUnit : 7}
+      markerPoint={markerPoint} markerSize={missingReportCables.has(cable) ? cableMarkerSize : null}
       externalKind={connection.externalKind} hubEquipmentKey={connection.externalRoute?.hubEquipmentKey}
       active={active} dimmed={dimmed} selectionMode={selectionMode} onSelect={selectCable} />;
   };
@@ -905,25 +1066,25 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
         <select aria-label="Floor" value={combined ? ALL_LAYOUT_FLOORS : floorId} onChange={(event) => {
           setCombinedFloors(event.target.value === ALL_LAYOUT_FLOORS);
           if (event.target.value !== ALL_LAYOUT_FLOORS) setFloorId(event.target.value);
-          setViewport(null); setSelectedId(null); setSelectedCableId(null); setUnplacedEquipment(null); setSearchOpen(false); setInspection(null); setSelectionKeys(new Set());
+          setViewport(null); setSelectedId(null); setSelectedCableId(null); setUnplacedEquipment(null); setSearchOpen(false); clearInspection(); setSelectionKeys(new Set());
           clearHighlights();
         }} className="block h-9 rounded-md border bg-background px-3">
           {isometric ? <option value={ALL_LAYOUT_FLOORS}>All floors</option> : null}
           {manifest.floors.map((floor) => <option key={floor.floor_id} value={floor.floor_id}>{floor.label}</option>)}
         </select>
       </label>
-      <Button variant="outline" aria-label="Zoom out" onClick={() => { setInspection(null); setViewport(zoomLayoutViewport(bounds, fullBounds, 1.2)); }}><ZoomOut className="h-4 w-4" /></Button>
+      <Button variant="outline" aria-label="Zoom out" onClick={() => zoomByButton(1.2)}><ZoomOut className="h-4 w-4" /></Button>
       <span className="text-sm tabular-nums">{Math.round(zoom * 100)}%</span>
-      <Button variant="outline" aria-label="Zoom in" onClick={() => { setInspection(null); setViewport(zoomLayoutViewport(bounds, fullBounds, 0.82)); }}><ZoomIn className="h-4 w-4" /></Button>
+      <Button variant="outline" aria-label="Zoom in" onClick={() => zoomByButton(0.82)}><ZoomIn className="h-4 w-4" /></Button>
       <Button variant="outline" onClick={restoreGlobalView}><Maximize className="mr-2 h-4 w-4" />{isometric ? "Global view" : "Fit layout"}</Button>
       <span className="mx-1 h-8 border-l" aria-hidden="true" />
       <div className="flex gap-1 rounded-md border p-1" role="group" aria-label="Map tool">
         <Button variant={!selectionMode ? "secondary" : "ghost"} aria-pressed={!selectionMode} onClick={() => {
-          setSelectionMode(false); setSelectionBox(null); setInspection(null);
+          setSelectionMode(false); setSelectionBox(null); clearInspection();
         }}><Hand className="mr-2 h-4 w-4" />Pan</Button>
         <Button variant={selectionMode ? "secondary" : "ghost"} aria-pressed={selectionMode} onClick={() => {
           clearHighlights();
-          setSelectionMode((current) => !current); setSelectedCableId(null); setSelectionBox(null); setInspection(null);
+          setSelectionMode((current) => !current); setSelectedCableId(null); setSelectionBox(null); clearInspection();
         }}><MousePointer2 className="mr-2 h-4 w-4" />Box select</Button>
       </div>
       <span role="status" className="text-sm text-muted-foreground">{selectedRows.length} selected{selectionMode ? ` · ${eligibleRows.length} eligible` : ""}</span>
@@ -981,19 +1142,19 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
     </div>
     {storageError ? <p role="alert" className="text-sm text-amber-700">Browser storage is unavailable. Changes apply for this visit only.</p> : null}
     <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_280px]">
-      <div ref={mapRef} className="relative h-[68vh] min-h-[400px] overflow-hidden rounded-lg border bg-white" aria-label="Layout map">
+      <div ref={mapRef} className="relative h-[68vh] min-h-[400px] overflow-hidden rounded-lg border bg-white has-[[data-layout-map-svg]:focus-visible]:ring-2 has-[[data-layout-map-svg]:focus-visible]:ring-blue-600" aria-label="Layout map">
         <div ref={panLayerRef} data-layout-pan="true"
-          // 2.5D keeps this layer composited: promoting it per gesture would re-raster the whole SVG each time.
-          className={`relative h-full w-full origin-top-left ${isometric ? "[will-change:transform]" : ""}`}>
-        <svg ref={svgRef} role="img" tabIndex={0} aria-label={`${combined ? "All floors" : manifest.floors.find((floor) => floor.floor_id === floorId)?.label} equipment layout`}
+          className="relative h-full w-full origin-top-left [will-change:transform]">
+        <svg ref={svgRef} data-layout-map-svg data-layout-camera-width={bounds.width} role="img" tabIndex={0} aria-label={`${combined ? "All floors" : manifest.floors.find((floor) => floor.floor_id === floorId)?.label} equipment layout`}
           viewBox={`${svgBounds.x} ${svgBounds.y} ${svgBounds.width} ${svgBounds.height}`} preserveAspectRatio="xMidYMid meet"
-          className={`${isometric ? "absolute -left-[40%] -top-[40%] h-[180%] w-[180%]" : "h-full w-full"} select-none outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 ${selectionMode ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"}`} style={{ touchAction: "none" }}
+          className={`absolute select-none outline-none ${selectionMode ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"}`}
+          style={{ ...surfaceStyle, touchAction: "none" }}
           onPointerDown={handlePointerDown} onPointerMove={handlePointerMove}
           onPointerUp={(event) => endPan(event)} onPointerCancel={(event) => endPan(event, true)}
           onLostPointerCapture={(event) => endPan(event, true)}
           onAuxClick={(event) => { if (event.button === 1) event.preventDefault(); }}
           onKeyDown={(event) => { if (event.key === "Escape") {
-            if (isometric && !selectionMode) restoreGlobalView(); else { setInspection(null); cancelSelectionGesture(); }
+            if (isometric && !selectionMode) restoreGlobalView(); else { clearInspection(); cancelSelectionGesture(); }
           } }}
           onClickCapture={(event) => { if ((suppressClickRef.current || pinch.shouldSuppressClick()) && event.detail !== 0) { event.preventDefault(); event.stopPropagation(); } }}>
           {hasIsometric ? <SimpleIsometricSymbols /> : null}
@@ -1016,14 +1177,13 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
           <g data-layout-layer="equipment">
             {drawnRows.map((row) => {
               const selected = selectionKeys.has(row.equipment_key) || (isometric && cableEndpointKeys.includes(row.equipment_key));
-              const inspected = inspection?.annotationId === row.annotation_id;
               const projectedWidthPixels = (row.rect.width + row.rect.height) * pixelsPerUnit;
-              return <EquipmentRectangle key={row.annotation_id} record={row} status={statusOf(row)} isometric={isometric} hasIsometric={hasIsometric}
-                selected={selected} dimmed={rowIsDimmed(row)} tooltipVisible={inspected}
-                detailed={layoutDeviceKind(row) === "generator" || (!selectionMode && selected) || inspected || projectedWidthPixels >= detailThreshold}
-                showLabel={(!selectionMode && selected) || inspected || projectedWidthPixels >= 12}
+              return <EquipmentRectangle key={row.annotation_id} record={row} status={rowStatuses.get(row)!} isometric={isometric} hasIsometric={hasIsometric}
+                selected={selected} dimmed={rowIsDimmed(row)}
+                detailed={layoutDeviceKind(row) === "generator" || (!selectionMode && selected) || projectedWidthPixels >= detailThreshold}
+                showLabel={(!selectionMode && selected) || projectedWidthPixels >= 12}
                 compact={compact}
-                onInspect={inspectDevice} onLeave={leaveDevice} onSelect={selectDevice} />;
+                onInspect={inspectDevice} onLeave={clearInspection} onSelect={selectDevice} />;
             })}
           </g>
           {/* Outdoor feeds sit above the equipment (outdoor devices would hide them) but below the other cables. */}
@@ -1042,12 +1202,15 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
           </g>
         </svg>
         {/* Breathing lightning lives in its own SVG root: its per-frame repaint then skips the large scene above. */}
-        <svg data-layout-overlay="lightning" viewBox={`${svgBounds.x} ${svgBounds.y} ${svgBounds.width} ${svgBounds.height}`}
+        <svg ref={lightningRef} data-layout-overlay="lightning" viewBox={`${svgBounds.x} ${svgBounds.y} ${svgBounds.width} ${svgBounds.height}`}
           preserveAspectRatio="xMidYMid meet" pointerEvents="none"
-          className={`${isometric ? "absolute -left-[40%] -top-[40%] h-[180%] w-[180%]" : "absolute inset-0 h-full w-full"} pointer-events-none select-none [will-change:transform]`}>
+          className="absolute pointer-events-none select-none [will-change:transform]" style={surfaceStyle}>
           <g pointerEvents="none" data-layout-layer="lightning">
-            {drawnRows.map((row) => <EquipmentLightning key={row.annotation_id} record={row} status={statusOf(row)}
-              isometric={isometric} dimmed={rowIsDimmed(row)} />)}
+            {drawnRows.map((row) => {
+              const status = rowStatuses.get(row);
+              return status === "energizeToday" || status === "energized" ?
+                <EquipmentLightning key={row.annotation_id} record={row} status={status} isometric={isometric} dimmed={rowIsDimmed(row)} /> : null;
+            })}
           </g>
         </svg>
         </div>
@@ -1086,13 +1249,7 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
             {searchResource.error ? <div className="px-3 py-2 text-sm">Excel equipment IDs could not be loaded. <Button variant="ghost" onClick={searchResource.retry}>Retry search data</Button></div> : null}
           </div> : null}
         </div>
-        {inspected && inspection ? <div id="layout-equipment-tooltip" role="tooltip"
-          className="pointer-events-none absolute z-10 w-72 max-w-[calc(100%-24px)] rounded-lg border bg-card p-3 text-card-foreground shadow-lg"
-          style={{ left: inspection.left, top: inspection.top }}>
-          <p className="break-all text-base font-semibold leading-snug">{inspected.matched_equipment_id ?? inspected.label}</p>
-          <p className="mt-2 text-sm font-medium" style={{ color: LAYOUT_STATUS_COLORS[statusOf(inspected)].stroke }}>{LAYOUT_STATUS_LABELS[statusOf(inspected)]}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{equipmentFloorLabel(inspected)} · Select for details</p>
-        </div> : null}
+        <LayoutEquipmentTooltip ref={tooltipRef} floorLabel={equipmentFloorLabel} statusOf={statusOf} />
       </div>
       <div className={`relative min-w-0 self-start ${hasInspectorDetails ? "h-[68vh] min-h-[400px]" : ""}`}>
       <aside className={`rounded-lg border bg-card ${hasInspectorDetails
@@ -1201,7 +1358,7 @@ export function LayoutPlanPage({ refreshKey = 0, equipment = [] }: { refreshKey?
             {selectedConnections.map((cable) => {
               const state = LAYOUT_CABLE_TEST_STATES[layoutCableTestState(cable)];
               const other = cable.source_equipment_key === selected.equipment_key ? cable.target_equipment_key : cable.source_equipment_key;
-              return <button key={cable.cable_id} type="button" onClick={() => { setSelectedCableId(cable.cable_id); setInspection(null); }}
+              return <button key={cable.cable_id} type="button" onClick={() => { setSelectedCableId(cable.cable_id); clearInspection(); }}
                 aria-pressed={selectedCableId === cable.cable_id} className={`w-full space-y-1 rounded-md border p-2 text-left hover:bg-accent ${selectedCableId === cable.cable_id ? "border-blue-500 bg-blue-50" : ""}`}>
                 <span className="block break-all text-sm font-medium">↔ {other ?? "Unresolved endpoint"}</span>
                 <span className="block break-all text-xs text-muted-foreground">{cable.cable_id}</span>

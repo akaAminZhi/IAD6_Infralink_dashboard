@@ -159,6 +159,21 @@ export function clampLayoutViewportWidth(width: number, fullBounds: PowerPlanRec
 /** `translate(x, y) scale(scale)` with a top-left origin: maps p to (x + scale * p). */
 export interface LayoutTransform { x: number; y: number; scale: number }
 
+/** Interpolate the visible camera in log scale while keeping a shared zoom anchor fixed. */
+export function interpolateLayoutViewport(from: PowerPlanRect, to: PowerPlanRect, progress: number): PowerPlanRect {
+  if (progress <= 0) return from;
+  if (progress >= 1) return to;
+  const ratio = to.width / from.width;
+  const scale = Math.pow(ratio, progress);
+  const position = Math.abs(ratio - 1) < 1e-8 ? progress : (scale - 1) / (ratio - 1);
+  return {
+    x: from.x + (to.x - from.x) * position,
+    y: from.y + (to.y - from.y) * position,
+    width: from.width * scale,
+    height: from.height + (to.height - from.height) * position,
+  };
+}
+
 /**
  * CSS transform (origin top-left of the canvas) that makes content rendered for
  * `rendered` appear as `target`, so a gesture can preview zoom without a re-render.
@@ -174,18 +189,6 @@ export function layoutViewportTransform(
   const from = offset(rendered), to = offset(target);
   const scale = to.scale / from.scale;
   return { scale, x: to.x - scale * from.x, y: to.y - scale * from.y };
-}
-
-/** Matches CSS interpolation of `translate() scale()` lists, which is per-function linear. */
-export function interpolateLayoutTransform(from: LayoutTransform, to: LayoutTransform, progress: number): LayoutTransform {
-  return { x: from.x + (to.x - from.x) * progress, y: from.y + (to.y - from.y) * progress,
-    scale: from.scale + (to.scale - from.scale) * progress };
-}
-
-/** Same on-screen result after the content underneath was re-rendered with `moved` applied: shown ∘ moved⁻¹. */
-export function rebaseLayoutTransform(shown: LayoutTransform, moved: LayoutTransform): LayoutTransform {
-  const scale = shown.scale / moved.scale;
-  return { scale, x: shown.x - scale * moved.x, y: shown.y - scale * moved.y };
 }
 
 export function layoutCanvasPoint(

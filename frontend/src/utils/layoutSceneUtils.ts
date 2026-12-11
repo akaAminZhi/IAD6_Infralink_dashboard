@@ -4,6 +4,7 @@ import { isNearbyCable, isUndergroundCable, layoutCableLanes, layoutCableMarkerP
   type PlacedLayoutCable } from "./layoutIsometricUtils";
 import { layoutBounds, visibleLayoutEquipment, visibleLayoutRegions } from "./layoutPlanUtils";
 import { routeLayoutCables } from "./layoutCableRouting";
+import { layoutCablePaintSpans } from "./layoutCableVisibility";
 
 export const ALL_LAYOUT_FLOORS = "all-floors";
 
@@ -39,14 +40,18 @@ export function layoutFloorFootprint(manifest: LayoutPlanManifest): PowerPlanRec
 
 export function layoutCableGeometry(connections: PlacedLayoutCable[]) {
   const lanes = layoutCableLanes(connections);
-  return connections.map((connection, index) => ({ connection,
-    path: layoutCablePath(connection, lanes[index]),
-    route: isUndergroundCable(connection.cable) ? "underground" as const : !connection.externalRoute && !connection.corridorRoute && (connection.externalKind === "shared-feed" || !connection.externalKind && !connection.roomToOverhead && isNearbyCable(connection)) ? "arc" as const : "long" as const,
-    markerPoint: layoutCableMarkerPoint(connection, lanes[index]),
-    zone: connection.source.fixed && connection.target.fixed ? "fixed" as const
-      : connection.source.fixed || connection.target.fixed ? "mixed" as const : "room" as const,
-    extent: layoutConnectionBounds(connection, lanes[index]),
-  }));
+  return connections.map((connection, index) => {
+    const lane = lanes[index];
+    const path = layoutCablePath(connection, lane);
+    return { connection, path,
+      paintSpans: layoutCablePaintSpans(path),
+      route: isUndergroundCable(connection.cable) ? "underground" as const : !connection.externalRoute && !connection.corridorRoute && (connection.externalKind === "shared-feed" || !connection.externalKind && !connection.roomToOverhead && isNearbyCable(connection)) ? "arc" as const : "long" as const,
+      markerPoint: layoutCableMarkerPoint(connection, lane),
+      zone: connection.source.fixed && connection.target.fixed ? "fixed" as const
+        : connection.source.fixed || connection.target.fixed ? "mixed" as const : "room" as const,
+      extent: layoutConnectionBounds(connection, lane),
+    };
+  });
 }
 
 /** Equal x/y plan translation produces a purely vertical shift in the 2:1 projection. */
