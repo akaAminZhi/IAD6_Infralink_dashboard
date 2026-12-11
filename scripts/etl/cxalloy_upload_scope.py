@@ -48,23 +48,25 @@ def build_upload_scope(tracker_root: Path, equipment_ids: Iterable[str]) -> Cxal
     uploader = tracker_uploader(tracker_root)
     with tracker_import_path(tracker_root):
         settings = uploader.load_upload_config(config)
+    # Exclude-filter helpers live in the module the uploader imports as upload_inventory.
+    filters = getattr(uploader, "upload_inventory", uploader)
     required = {"exclude", "allow_cable_only", "cable_only_for_excluded_families"}
     if missing := required - settings.keys():
         raise ValueError(f"{config}: missing upload scope settings: {', '.join(sorted(missing))}")
 
     excludes = settings["exclude"]
-    explicit = uploader.exclude_filter_values([entry for entry in excludes if isinstance(entry, str)])
-    families = tuple(uploader.normalize_exclude_value(entry["family_except_r"])
+    explicit = filters.exclude_filter_values([entry for entry in excludes if isinstance(entry, str)])
+    families = tuple(filters.normalize_exclude_value(entry["family_except_r"])
                      for entry in excludes if isinstance(entry, dict))
-    cable_exceptions = uploader.exclude_filter_values(settings["cable_only_for_excluded_families"])
+    cable_exceptions = filters.exclude_filter_values(settings["cable_only_for_excluded_families"])
     equipment_excluded: list[str] = []
     cable_excluded: list[str] = []
-    for key in sorted({uploader.normalize_exclude_value(value) for value in equipment_ids} - {""}):
-        if uploader.equipment_is_excluded(key, explicit):
+    for key in sorted({filters.normalize_exclude_value(value) for value in equipment_ids} - {""}):
+        if filters.equipment_is_excluded(key, explicit):
             equipment_excluded.append(key)
             cable_excluded.append(key)
-        elif uploader.equipment_is_default_skipped(key, families):
+        elif filters.equipment_is_default_skipped(key, families):
             equipment_excluded.append(key)
-            if not (settings["allow_cable_only"] and uploader.equipment_matches_patterns(key, cable_exceptions)):
+            if not (settings["allow_cable_only"] and filters.equipment_matches_patterns(key, cable_exceptions)):
                 cable_excluded.append(key)
     return {"equipment_reports_excluded": equipment_excluded, "cable_reports_excluded": cable_excluded}
